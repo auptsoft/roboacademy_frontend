@@ -56,22 +56,40 @@ export function useLessonAssets() {
 }
 
 /** Keys worth keeping on the device: not video, which is too big to cache sensibly. */
-function offlineKeys(content: InteractiveLessonContent): Set<string> {
+export function offlineKeys(content: InteractiveLessonContent): Set<string> {
   const videos = new Set(content.blocks.flatMap(b => (b.type === 'video' ? [b.asset] : [])))
   return new Set(assetKeys(content).filter(key => !videos.has(key)))
 }
 
 /** Background, best-effort: needs the storage bucket to allow cross-origin GETs from the app. */
-async function saveForOffline(urls: Record<string, string>, keys: Set<string>) {
+async function saveForOffline(urls: Record<string, string>, keys: Set<string>): Promise<{ saved: number; already: number; failed: number }> {
+  const tally = { saved: 0, already: 0, failed: 0 }
   for (const [key, url] of Object.entries(urls)) {
-    if (!keys.has(key) || (await assetGet(key))) continue
+    if (!keys.has(key)) continue
+    if (await assetGet(key)) { tally.already++; continue }
     try {
       const response = await fetch(url)
       const size = Number(response.headers.get('content-length') ?? 0)
-      if (!response.ok || size > MAX_CACHED_ASSET_BYTES) continue
+      if (!response.ok || size > MAX_CACHED_ASSET_BYTES) { tally.failed++; continue }
       await assetPut(key, await response.blob())
+      tally.saved++
     } catch {
-      return // Offline again, or the bucket doesn't allow it: stop quietly.
+      tally.failed++ // Offline again, or the bucket doesn't allow it: stop quietly.
+      return tally
     }
   }
+  return tally
+}
+
+/**
+ * Saves an Interactive lesson's files (everything but video) on this device now, rather than as
+ * the lesson is opened, for the "save for offline" button. Resolves with what happened per file.
+ */
+export async function downloadLessonFiles(
+  courseId: string, lessonId: string, content: InteractiveLessonContent,
+): Promise<{ saved: number; already: number; failed: number }> {
+  const keys = offlineKeys(content)
+  if (keys.size === 0) return { saved: 0, already: 0, failed: 0 }
+  const result = await getLessonAssetUrls(courseId, lessonId, [...keys])
+  return saveForOffline(result.urls, keys)
 }

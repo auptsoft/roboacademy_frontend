@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, MapPin, Plus, X } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import AssetField from '@/components/lesson-content/AssetField.vue'
 import { useOptionalAssetContext, type UploadedAsset } from '@/components/lesson-content/asset-context'
+import { checkExpectedExpression } from '@roboacademy/ui'
 import { UNPLACED, newId } from '@/lib/lesson-blocks'
 import type { GradedQuestion } from './question-kinds'
 
@@ -31,6 +32,10 @@ function err(key: string): string[] {
 function invalid(key: string): boolean {
   return err(key).length > 0
 }
+
+// An algebra answer is checked as it is typed, so a typo is caught before saving.
+const expressionProblem = computed(() =>
+  question.value.type === 'expression' && question.value.answer.trim() ? checkExpectedExpression(question.value.answer) : null)
 
 function move<T>(list: T[], index: number, delta: -1 | 1) {
   const target = index + delta
@@ -218,6 +223,27 @@ function optionalNumber(value: string): number | undefined {
         <label class="grid gap-1 text-xs text-(--fg-3)">
           Working (shown once answered)
           <input v-model="question.explanation" :class="field" placeholder="Optional, e.g. I = V ÷ R = 5 ÷ 250 = 0.02 A = 20 mA">
+        </label>
+      </template>
+      <!-- Algebra answer -->
+      <template v-else-if="question.type === 'expression'">
+        <label class="grid gap-1 text-xs text-(--fg-3)">
+          Question
+          <input v-model="question.prompt" :class="field" :aria-invalid="invalid('prompt')" placeholder="e.g. Expand (x + 1)(x - 1)">
+        </label>
+        <p v-for="msg in err('prompt')" :key="msg" class="m-0 text-xs text-(--danger)">{{ msg }}</p>
+        <label class="grid gap-1 text-xs text-(--fg-3)">
+          Correct answer
+          <input v-model="question.answer" :class="`${field} font-mono`" :aria-invalid="invalid('answer') || !!expressionProblem" placeholder="e.g. x^2 - 1  or  (3, -2)">
+        </label>
+        <p v-for="msg in [...err('answer'), ...(expressionProblem ? [expressionProblem] : [])]" :key="msg" class="m-0 text-xs text-(--danger)">{{ msg }}</p>
+        <p class="m-0 text-xs text-(--fg-3)">
+          Write powers with ^, roots as sqrt(), and pairs in brackets. Learners can answer in any equal form
+          ("3 + 2x" matches "2x + 3"), but the answer is not required to be simplified. Angles are in degrees.
+        </p>
+        <label class="grid gap-1 text-xs text-(--fg-3)">
+          Working (shown once answered)
+          <input v-model="question.explanation" :class="field" placeholder="Optional">
         </label>
       </template>
       <!-- Label the diagram -->

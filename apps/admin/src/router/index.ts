@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { getActiveTenantId, isAuthenticated } from '@/store/auth'
+import { ensureSession } from '@/api/client'
+import { getActiveTenantId, hasStoredSession, isAuthenticated } from '@/store/auth'
 import { getEnv } from '@/lib/runtime-env'
 import { captureTenantFromQuery } from '@/lib/tenant-from-url'
 
@@ -235,7 +236,9 @@ router.beforeEach(async (to) => {
   if (to.query.t || to.query.tenantId) await captureTenantFromQuery(to.query)
 
   if (to.path !== '/login' && !isAuthenticated()) {
-    return '/login'
+    // An expired access token isn't a lost session: refresh it, or ask for the password in place.
+    const recovered = hasStoredSession() && (await ensureSession().catch(() => false))
+    if (!recovered) return '/login'
   }
   if (to.path === '/login' && isAuthenticated()) {
     return '/'

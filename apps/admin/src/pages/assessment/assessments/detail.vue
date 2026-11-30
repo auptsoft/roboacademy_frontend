@@ -13,6 +13,9 @@ import Pagination from '@/components/Pagination.vue'
 import AssessmentQuestionRow from '@/components/AssessmentQuestionRow.vue'
 import QuizLayoutFields from '@/components/questions/QuizLayoutFields.vue'
 import { authoredToRow, newQuestionRow, rowToQuestionInput, type QuestionRow } from '@/components/questions/question-rows'
+import QuizRandomisationFields from '@/components/questions/QuizRandomisationFields.vue'
+import QuestionWordingEditor from '@/components/QuestionWordingEditor.vue'
+import type { DrawRule } from '@/api/assessment'
 import { QUIZ_KIND_LABELS, definitionErrors } from '@/components/questions/question-kinds'
 import RichTextEditor from '@/components/RichTextEditor.vue'
 import CopyAssessmentToTenantDialog from '@/components/CopyAssessmentToTenantDialog.vue'
@@ -157,6 +160,8 @@ const contentForm = reactive({
   prompt: '',
   acceptedContentTypes: '', maxFileSizeBytes: '',
 })
+const wordingOpenId = ref<string | null>(null)
+const contentRandomisation = reactive({ shuffleQuestions: false, shuffleOptions: false, drawRules: [] as DrawRule[] })
 const contentQuestionRows = ref<QuestionRow[]>([newQuestionRow()])
 const contentSubmitting = ref(false)
 const contentErrors = ref<Record<string, string[]>>({})
@@ -173,6 +178,9 @@ function resetContentForm() {
   contentForm.prompt = assessment.value.prompt ?? ''
   contentForm.acceptedContentTypes = assessment.value.acceptedContentTypes?.join(', ') ?? ''
   contentForm.maxFileSizeBytes = assessment.value.maxFileSizeBytes ? String(assessment.value.maxFileSizeBytes) : ''
+  contentRandomisation.shuffleQuestions = assessment.value.shuffleQuestions ?? false
+  contentRandomisation.shuffleOptions = assessment.value.shuffleOptions ?? false
+  contentRandomisation.drawRules = (assessment.value.drawRules ?? []).map(r => ({ ...r }))
   contentQuestionRows.value = assessment.value.questions.length > 0
     ? assessment.value.questions.map(authoredToRow)
     : [newQuestionRow()]
@@ -199,6 +207,9 @@ async function submitContent() {
     if (assessment.value.type === 'Quiz') {
       request.passMark = Number(contentForm.passMark)
       request.questions = contentQuestionRows.value.map(rowToQuestionInput)
+      request.shuffleQuestions = contentRandomisation.shuffleQuestions
+      request.shuffleOptions = contentRandomisation.shuffleOptions
+      request.drawRules = contentRandomisation.drawRules.filter(r => r.tag.trim())
     } else if (assessment.value.type === 'Written') {
       request.prompt = contentForm.prompt
     } else {
@@ -436,7 +447,7 @@ async function submitGrade() {
                       </template>
                       <template v-else>
                         Locked — {{ assessment.attemptCount }} attempt{{ assessment.attemptCount === 1 ? '' : 's' }} already
-                        exist. Clone this assessment to edit its content; the original's grading history stays intact.
+                        exist. Clone this assessment to change its answers or questions; the original's grading history stays intact. Wording and tags can still be corrected below.
                       </template>
                     </p>
                   </div>
@@ -482,6 +493,14 @@ async function submitGrade() {
                         <Plus :size="14" /> Add Question
                       </Button>
                     </div>
+
+                    <QuizRandomisationFields
+                      v-model:shuffle-questions="contentRandomisation.shuffleQuestions"
+                      v-model:shuffle-options="contentRandomisation.shuffleOptions"
+                      v-model:draw-rules="contentRandomisation.drawRules"
+                      :rows="contentQuestionRows"
+                      :question-bank="questionBank"
+                    />
                   </template>
 
                   <div v-else-if="assessment.type === 'Written'" class="flex flex-col gap-1.5">
@@ -532,6 +551,17 @@ async function submitGrade() {
                             <RaChip v-if="index === q.correctOptionIndex" tone="info">Correct</RaChip>
                           </li>
                         </ul>
+                        <p v-if="q.tags?.length" class="m-0 mt-2 text-xs text-(--fg-4)">{{ q.tags.join(' · ') }}</p>
+                        <Button variant="ghost" size="sm" type="button" class="mt-2" @click="wordingOpenId = wordingOpenId === q.id ? null : q.id">
+                          {{ wordingOpenId === q.id ? 'Close' : 'Correct wording' }}
+                        </Button>
+                        <QuestionWordingEditor
+                          v-if="wordingOpenId === q.id"
+                          :key="q.id"
+                          :assessment-id="assessment.id"
+                          :question="q"
+                          @saved="wordingOpenId = null; loadAssessment()"
+                        />
                       </div>
                     </div>
                     <p class="m-0 mt-3 text-xs text-(--fg-4)">Pass Mark: {{ assessment.passMark }}%</p>

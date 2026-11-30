@@ -81,6 +81,7 @@ local function wheeled(id)
   robot.x = function() return cm(id, "pos_x") end
   robot.z = function() return cm(id, "pos_z") end
   robot.heading = function() return sensor(id, "heading"):await() end
+  robot.bearing = function() return sensor(id, "bearing"):await() end
   return robot
 end
 

@@ -2,9 +2,11 @@
 import { computed, ref } from 'vue'
 import RaButton from '../ui/RaButton.vue'
 import { renderRichText } from '../../lib/rich-text'
+import { evaluateNumber } from '../../lib/math-answer'
 import type { BlockResult, NumberBlock } from './types'
 
-// A calculated answer, right within the author's ± margin. Accepts a comma as the decimal mark.
+// A calculated answer, right within the author's ± margin. Reads what is typed the way a maths
+// answer is written: 20, 0,5, 1,500, 3/4, 1 1/2, 2√3, 3.75 x 10^8 (see lib/math-answer).
 const props = defineProps<{ block: NumberBlock; result: BlockResult | null }>()
 const emit = defineEmits<{ resolved: [result: BlockResult] }>()
 
@@ -19,17 +21,10 @@ const answerText = computed(() => {
   return props.block.tolerance ? `${props.block.answer}${unit} (± ${props.block.tolerance})` : `${props.block.answer}${unit}`
 })
 
-function parse(value: string): number | null {
-  const cleaned = value.trim().replace(/\s/g, '').replace(',', '.')
-  if (!cleaned) return null
-  const number = Number(cleaned)
-  return Number.isFinite(number) ? number : null
-}
-
 function check() {
-  const value = parse(input.value)
+  const value = evaluateNumber(input.value)
   if (value === null) {
-    message.value = 'Enter a number, like 20 or 0.5.'
+    message.value = 'Enter a number or a fraction, like 20, 0.5 or 3/4.'
     return
   }
   tries.value = [...tries.value, value]
@@ -61,7 +56,7 @@ function showAnswer() {
         autocomplete="off"
         :aria-label="block.unit ? `Your answer, in ${block.unit}` : 'Your answer'"
         :aria-invalid="!!message"
-        class="h-10 w-40 rounded-(--ra-md) border bg-(--bg-2) px-3 text-[15px] text-(--fg-1) outline-none focus:border-(--brand-blue)"
+        class="h-10 w-44 rounded-(--ra-md) border bg-(--bg-2) px-3 text-[15px] text-(--fg-1) outline-none focus:border-(--brand-blue)"
         :class="message ? 'border-(--danger)' : 'border-(--line-2)'"
         @input="message = ''"
         @keydown.enter="check"

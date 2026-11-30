@@ -46,6 +46,7 @@ const NUMBER_SENSORS: [string, string, string][] = [
   ['position x (cm)', 'pos_x', `(${RUNTIME_GLOBALS.readSensor}('pos_x') * 100)`],
   ['position z (cm)', 'pos_z', `(${RUNTIME_GLOBALS.readSensor}('pos_z') * 100)`],
   ['heading (°)', 'heading', `${RUNTIME_GLOBALS.readSensor}('heading')`],
+  ['compass bearing (°)', 'bearing', `${RUNTIME_GLOBALS.readSensor}('bearing')`],
   ['base angle (°)', 'base_angle', `${RUNTIME_GLOBALS.readSensor}('base_angle')`],
   ['shoulder angle (°)', 'shoulder_angle', `${RUNTIME_GLOBALS.readSensor}('shoulder_angle')`],
   ['elbow angle (°)', 'elbow_angle', `${RUNTIME_GLOBALS.readSensor}('elbow_angle')`],

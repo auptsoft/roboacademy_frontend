@@ -1,5 +1,6 @@
 import { Marked, type TokenizerAndRendererExtension, type Tokens } from 'marked'
 import DOMPurify from 'dompurify'
+import { mathExtensions, MATH_TAGS, MATH_ATTRS } from '@roboacademy/ui'
 
 // Renders a tutor or assistant reply (model output, so untrusted) as Markdown. Stricter than
 // renderRichText, which is for staff-authored content:
@@ -12,8 +13,9 @@ const ALLOWED_TAGS = [
   'p', 'br', 'strong', 'b', 'em', 'i', 'code', 'pre', 'blockquote', 'hr',
   'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
   'table', 'thead', 'tbody', 'tr', 'th', 'td', 'a', 'sup', 'del',
+  ...MATH_TAGS,
 ]
-const ALLOWED_ATTR = ['href', 'data-cite', 'data-app-link']
+const ALLOWED_ATTR = ['href', 'data-cite', 'data-app-link', ...MATH_ATTRS]
 
 // Only paths inside the learner app, and no tricks like "/app/../" or "//host".
 export function isAppPath(href: string): boolean {
@@ -38,7 +40,7 @@ const citation: TokenizerAndRendererExtension = {
 const marked = new Marked({
   gfm: true,
   breaks: true,
-  extensions: [citation],
+  extensions: [...mathExtensions, citation],
   renderer: {
     link(this: { parser: { parseInline: (tokens: Tokens.Generic[]) => string } }, { href, tokens }: Tokens.Link) {
       const label = this.parser.parseInline(tokens)

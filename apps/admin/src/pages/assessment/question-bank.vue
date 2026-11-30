@@ -2,7 +2,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { RaCard, RaChip } from '@roboacademy/ui'
-import { MoreVertical, Plus, Sparkles, Upload } from 'lucide-vue-next'
+import { FileUp, MoreVertical, Plus, Sparkles, Upload } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import Pagination from '@/components/Pagination.vue'
 import BankItemFields from '@/components/questions/BankItemFields.vue'
@@ -25,6 +25,7 @@ import {
 import CopyToTenantsDialog from '@/components/CopyToTenantsDialog.vue'
 import ImportQuestionBankFromTenantDialog from '@/components/ImportQuestionBankFromTenantDialog.vue'
 import AIQuizGeneratorDialog from '@/components/AIQuizGeneratorDialog.vue'
+import QuestionBankImportDialog from '@/components/QuestionBankImportDialog.vue'
 import { useAIAvailability } from '@/composables/useAIAvailability'
 import { ApiError } from '@/api/client'
 import { usePagedList } from '@/composables/usePagedList'
@@ -193,6 +194,7 @@ async function copyToTenants(targetTenantIds: string[]) {
 
 // --- Import from tenant ---
 const importDialogOpen = ref(false)
+const fileImportOpen = ref(false)
 </script>
 
 <template>
@@ -203,6 +205,9 @@ const importDialogOpen = ref(false)
         <p class="mt-1.5 text-sm text-(--fg-3)">Reusable questions quizzes can draw from.</p>
       </div>
       <div class="flex gap-2">
+        <Button variant="outline" @click="fileImportOpen = true">
+          <FileUp :size="14" /> Import from a file…
+        </Button>
         <Button v-if="canCopyCrossTenant" variant="outline" @click="importDialogOpen = true">
           <Upload :size="14" /> Import from tenant…
         </Button>
@@ -323,5 +328,6 @@ const importDialogOpen = ref(false)
 
     <ImportQuestionBankFromTenantDialog v-model:open="importDialogOpen" @imported="load" />
     <AIQuizGeneratorDialog v-model:open="aiGeneratorOpen" @saved="load" />
+    <QuestionBankImportDialog v-model:open="fileImportOpen" @imported="load" />
   </div>
 </template>

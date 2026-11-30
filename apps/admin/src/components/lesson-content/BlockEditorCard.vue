@@ -40,6 +40,17 @@ function percent(count: number, of: number): string {
   return `${Math.round((count / of) * 100)}%`
 }
 
+/** "0, 0\n1, 2" -> points. Lines that aren't a pair of numbers are skipped (the server says if none are left). */
+function parsePlotPoints(text: string): { x: number; y: number }[] {
+  return text.split('\n').map(line => line.split(/[,;\s]+/).filter(Boolean).map(Number))
+    .filter(parts => parts.length === 2 && parts.every(Number.isFinite))
+    .map(([x, y]) => ({ x: x!, y: y! }))
+}
+
+function optionalNumber(value: string): number | undefined {
+  return value.trim() === '' || !Number.isFinite(Number(value)) ? undefined : Number(value)
+}
+
 function err(key: string): string[] {
   return props.errors[key] ?? []
 }
@@ -142,7 +153,7 @@ function setEmbedUrl(value: string) {
 }
 const embedUrlProblem = computed(() =>
   block.value.type === 'embed' && block.value.url && !isAllowedEmbed(block.value.url)
-    ? 'Only Wokwi, Tinkercad, YouTube and H5P links can be embedded.'
+    ? 'Only YouTube, PhET, GeoGebra, Desmos, Wokwi, Tinkercad and H5P links can be embedded.'
     : '')
 
 function markCorrect(optionId: string) {
@@ -268,6 +279,56 @@ function markCorrect(optionId: string) {
         </div>
       </template>
 
+      <!-- Plot a graph -->
+      <template v-else-if="block.type === 'plot'">
+        <label class="grid gap-1 text-xs text-(--fg-3)">
+          Instruction
+          <input v-model="block.prompt" :class="field" :aria-invalid="invalid('prompt')" placeholder="e.g. Plot y = 2x for x = 0, 1, 2, 3">
+        </label>
+        <p v-for="msg in err('prompt')" :key="msg" class="m-0 text-xs text-(--danger)">{{ msg }}</p>
+        <div class="grid grid-cols-2 gap-2 sm:grid-cols-5">
+          <label class="grid gap-1 text-xs text-(--fg-3)">x from <input v-model.number="block.xMin" type="number" step="any" :class="field"></label>
+          <label class="grid gap-1 text-xs text-(--fg-3)">x to <input v-model.number="block.xMax" type="number" step="any" :class="field" :aria-invalid="invalid('xMax')"></label>
+          <label class="grid gap-1 text-xs text-(--fg-3)">y from <input v-model.number="block.yMin" type="number" step="any" :class="field"></label>
+          <label class="grid gap-1 text-xs text-(--fg-3)">y to <input v-model.number="block.yMax" type="number" step="any" :class="field" :aria-invalid="invalid('yMax')"></label>
+          <label class="grid gap-1 text-xs text-(--fg-3)">Grid step <input v-model.number="block.step" type="number" step="any" min="0" :class="field" :aria-invalid="invalid('step')"></label>
+        </div>
+        <p v-for="msg in [...err('xMax'), ...err('yMax'), ...err('step')]" :key="msg" class="m-0 text-xs text-(--danger)">{{ msg }}</p>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="grid gap-1 text-xs text-(--fg-3)">x axis label <input v-model="block.xLabel" :class="field" placeholder="x"></label>
+          <label class="grid gap-1 text-xs text-(--fg-3)">y axis label <input v-model="block.yLabel" :class="field" placeholder="y"></label>
+        </div>
+        <label class="grid gap-1 text-xs text-(--fg-3)">
+          Points to plot (one per line, as x, y)
+          <textarea
+            :value="block.points.map(p => `${p.x}, ${p.y}`).join('\n')"
+            rows="4"
+            :class="codeArea"
+            :aria-invalid="invalid('points')"
+            placeholder="0, 0&#10;1, 2&#10;2, 4"
+            @change="block.points = parsePlotPoints(($event.target as HTMLTextAreaElement).value)"
+          />
+        </label>
+        <p v-for="msg in [...err('points'), ...Object.entries(errors ?? {}).filter(([k]) => k.startsWith('points[')).flatMap(([, m]) => m)]" :key="msg" class="m-0 text-xs text-(--danger)">{{ msg }}</p>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="grid gap-1 text-xs text-(--fg-3)">
+            Accept within (optional)
+            <input
+              :value="block.tolerance ?? ''"
+              type="number" step="any" min="0" :class="field" placeholder="half a grid step"
+              @change="block.tolerance = optionalNumber(($event.target as HTMLInputElement).value)"
+            >
+          </label>
+          <label class="flex items-center gap-2 pt-5 text-xs text-(--fg-3)">
+            <input v-model="block.joinPoints" type="checkbox" class="accent-(--brand-blue)"> Join the points with a line
+          </label>
+        </div>
+        <label class="grid gap-1 text-xs text-(--fg-3)">
+          Working (shown once answered)
+          <input v-model="block.explanation" :class="field" placeholder="Optional">
+        </label>
+      </template>
+
       <!-- Reveal -->
       <template v-else-if="block.type === 'reveal'">
         <label class="grid gap-1 text-xs text-(--fg-3)">
@@ -355,7 +416,7 @@ function markCorrect(optionId: string) {
             :value="block.url"
             :class="field"
             :aria-invalid="invalid('url') || !!embedUrlProblem"
-            placeholder="https://wokwi.com/projects/… or a YouTube link"
+            placeholder="A YouTube, PhET, GeoGebra, Desmos or Wokwi link"
             @change="setEmbedUrl(($event.target as HTMLInputElement).value)"
           >
         </label>

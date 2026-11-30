@@ -87,6 +87,14 @@ function setKind(kind: QuizKind) {
         />
       </template>
       <QuestionFields v-else-if="row.definition" v-model:question="row.definition" :errors="errors" />
+      <label class="mt-2 grid gap-1 text-xs text-(--fg-3)">
+        Tags (optional, comma-separated)
+        <input
+          v-model="row.tags"
+          class="h-9 w-full rounded-(--ra-md) border border-(--line-2) bg-(--bg-3) px-2.5 text-sm text-(--fg-2) outline-none placeholder:text-(--fg-4)"
+          placeholder="e.g. topic:math.alg.quadratic-equations, class:ss2, diff:2"
+        >
+      </label>
       <QuestionPreview
         :kind="row.kind"
         :question="row.definition"

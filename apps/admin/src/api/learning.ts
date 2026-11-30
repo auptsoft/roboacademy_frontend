@@ -34,6 +34,41 @@ export interface LessonItem {
   /** Interactive lessons: block content (see @roboacademy/ui lesson-blocks), or null. Never set
    * for other types. */
   content: InteractiveLessonContent | null
+  /** The syllabus topics this lesson covers, as codes like math.alg.quadratic-equations. */
+  topics: string[]
+}
+
+/** When a module opens and closes: either may be null (open from the start / never closes). ISO times. */
+export interface ModuleDates {
+  moduleId: string
+  availableFrom: string | null
+  availableUntil: string | null
+}
+
+export interface ReleaseSchedule {
+  courseId: string
+  /** The course's own dates. */
+  modules: (ModuleDates & { title: string; order: number })[]
+  /** Classes with the course (and any others with dates set). A teacher sees only their own classes. */
+  classes: { classId: string; name: string; modules: ModuleDates[] }[]
+  canSetCourseDates: boolean
+  canSetAnyClass: boolean
+}
+
+export function getReleaseSchedule(courseId: string): Promise<ReleaseSchedule> {
+  return apiFetch(`/api/learning/courses/${courseId}/release-schedule`)
+}
+
+/** The course's own dates for each module. Works on a published course. */
+export function setReleaseSchedule(courseId: string, modules: ModuleDates[]): Promise<{ courseId: string; modules: ModuleDates[] }> {
+  return apiFetch(`/api/learning/courses/${courseId}/release-schedule`, { method: 'PUT', body: JSON.stringify({ modules }) })
+}
+
+/** One class's dates, replacing the course's for that class. A module with both dates null follows the course again. */
+export function setClassReleaseSchedule(
+  courseId: string, classId: string, modules: ModuleDates[],
+): Promise<{ classId: string; name: string; modules: ModuleDates[] }> {
+  return apiFetch(`/api/learning/courses/${courseId}/classes/${classId}/release-schedule`, { method: 'PUT', body: JSON.stringify({ modules }) })
 }
 
 export type ProgrammingLanguage = 'Blocks' | 'JavaScript' | 'Python' | 'Lua' | 'Any'
@@ -44,6 +79,9 @@ export interface CourseModuleItem {
   description: string | null
   order: number
   lessons: LessonItem[]
+  /** When the module opens to learners (ISO), or null: open from the start. */
+  availableFrom?: string | null
+  availableUntil?: string | null
 }
 
 export interface CourseDetail {
@@ -212,6 +250,8 @@ export function updateLesson(
   request: {
     title: string; type: LessonType; isRequired: boolean; allowUnenrolled?: boolean; context?: string | null;
     order?: number; targetModuleId?: string; programmingLanguage?: ProgrammingLanguage;
+    /** Omit to keep the current topics; an empty list clears them. */
+    topics?: string[];
   },
 ): Promise<LessonItem> {
   return apiFetch(`/api/learning/courses/${courseId}/modules/${moduleId}/lessons/${lessonId}`, {

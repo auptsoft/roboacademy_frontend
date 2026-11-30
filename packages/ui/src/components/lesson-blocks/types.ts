@@ -1,4 +1,5 @@
 import type { Component } from 'vue'
+import { checkExpectedExpression } from '../../lib/math-answer'
 
 // Interactive lesson content: an ordered list of typed blocks. Stored as versioned JSON so the
 // shape can evolve without a migration per block type. Check blocks (choice, order,
@@ -22,7 +23,7 @@ export type LessonBlock =
   | TextBlock | ChoiceBlock | OrderBlock | RevealBlock
   | ImageBlock | VideoBlock | AudioBlock | FileBlock | EmbedBlock | LabelDiagramBlock
   | GalleryBlock | CodeBlock | Model3dBlock | ProgramBlock
-  | ClozeBlock | MatchBlock | NumberBlock | ParsonsBlock
+  | ClozeBlock | MatchBlock | NumberBlock | ExpressionBlock | PlotBlock | ParsonsBlock
 
 interface BlockBase {
   id: string
@@ -209,13 +210,46 @@ export interface MatchBlock extends BlockBase {
   required?: boolean
 }
 
-/** A calculated answer, right within ± tolerance. */
+/** A calculated answer, right within ± tolerance. Learners may type it as a fraction, a surd or
+ * standard form ("3/4", "2√3", "3.75 x 10^8"): see lib/math-answer. */
 export interface NumberBlock extends BlockBase {
   type: 'number'
   prompt: string
   answer: number
   tolerance?: number
   unit?: string
+  explanation?: string
+  required?: boolean
+}
+
+/** An algebra answer typed as an expression or an ordered pair. Any equal expression is right:
+ * "(x+1)(x-1)" matches "x^2-1". `answer` is the author's version, e.g. "2x+3" or "(3,-2)". */
+export interface ExpressionBlock extends BlockBase {
+  type: 'expression'
+  prompt: string
+  answer: string
+  explanation?: string
+  required?: boolean
+}
+
+/** Plot points on a graph: tap the grid (or type x and y) to place them. `points` are the author's
+ * answers; a learner is right when every one is placed within `tolerance` and nothing else is. */
+export interface PlotBlock extends BlockBase {
+  type: 'plot'
+  prompt: string
+  xLabel?: string
+  yLabel?: string
+  xMin: number
+  xMax: number
+  yMin: number
+  yMax: number
+  /** Grid spacing, in axis units. Taps snap to the grid. */
+  step: number
+  points: { x: number; y: number }[]
+  /** How close a placed point must be, in axis units. Default: half a grid step. */
+  tolerance?: number
+  /** Join the points, in the order placed, with straight lines. */
+  joinPoints?: boolean
   explanation?: string
   required?: boolean
 }
@@ -252,9 +286,9 @@ export function parseCloze(text: string): ClozeSegment[] {
 
 export type CheckBlock =
   | ChoiceBlock | OrderBlock | LabelDiagramBlock | ProgramBlock
-  | ClozeBlock | MatchBlock | NumberBlock | ParsonsBlock
+  | ClozeBlock | MatchBlock | NumberBlock | ExpressionBlock | PlotBlock | ParsonsBlock
 
-const CHECK_TYPES = new Set<LessonBlock['type']>(['choice', 'order', 'label-diagram', 'program', 'cloze', 'match', 'number', 'parsons'])
+const CHECK_TYPES = new Set<LessonBlock['type']>(['choice', 'order', 'label-diagram', 'program', 'cloze', 'match', 'number', 'expression', 'plot', 'parsons'])
 
 /** Normalises printed output for comparison: trailing spaces per line, and blank lines at the end. */
 export function normaliseOutput(output: string): string {
@@ -294,7 +328,8 @@ export function assetKeys(content: InteractiveLessonContent): AssetKey[] {
 
 // Mirrors the backend's InteractiveContent.IsAllowedEmbed.
 const EMBED_HOSTS = ['wokwi.com', 'www.wokwi.com', 'www.tinkercad.com', 'tinkercad.com',
-  'www.youtube.com', 'www.youtube-nocookie.com', 'youtube-nocookie.com', 'h5p.org']
+  'www.youtube.com', 'www.youtube-nocookie.com', 'youtube-nocookie.com', 'h5p.org',
+  'phet.colorado.edu', 'www.geogebra.org', 'geogebra.org', 'www.desmos.com', 'desmos.com']
 
 export function isAllowedEmbed(url: string): boolean {
   try {
@@ -305,7 +340,7 @@ export function isAllowedEmbed(url: string): boolean {
   }
 }
 
-/** Turns the links people copy (a YouTube watch or youtu.be link) into an embeddable URL. */
+/** Turns the links people copy (YouTube, PhET, GeoGebra or Desmos pages) into an embeddable URL. */
 export function toEmbedUrl(url: string): string {
   try {
     const parsed = new URL(url.trim())
@@ -314,6 +349,20 @@ export function toEmbedUrl(url: string): string {
       : host === 'youtube.com' && parsed.pathname === '/watch' ? parsed.searchParams.get('v')
       : null
     if (youtubeId) return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(youtubeId)}`
+
+    // PhET: the simulation's page (/en/simulations/<name>) -> the playable HTML5 build.
+    const phet = host === 'phet.colorado.edu' && /^\/(?:[a-z]{2}(?:_[A-Za-z]+)?\/)?simulations\/([\w-]+)\/?$/.exec(parsed.pathname)
+    if (phet) return `https://phet.colorado.edu/sims/html/${phet[1]}/latest/${phet[1]}_en.html`
+
+    // GeoGebra: a material's page (/m/<id>) -> its embeddable frame.
+    const geogebra = (host === 'geogebra.org') && /^\/m\/(\w+)\/?$/.exec(parsed.pathname)
+    if (geogebra) return `https://www.geogebra.org/material/iframe/id/${geogebra[1]}`
+
+    // Desmos: a calculator's page -> the embed view (no account banner or sidebar).
+    if (host === 'desmos.com' && parsed.pathname.startsWith('/calculator/') && !parsed.searchParams.has('embed')) {
+      parsed.searchParams.set('embed', '')
+      return parsed.toString().replace('embed=', 'embed')
+    }
     return parsed.toString()
   } catch {
     return url.trim()
@@ -326,7 +375,7 @@ export interface BlockResult {
   attempts: number
   /** Block-specific detail, stored with the response. Choice blocks: the options tried, in order.
    * Program blocks: the learner's code (trimmed to a few KB). */
-  answer?: { picks: string[] } | { source: string } | { values: number[] } | { filled: string[] } | null
+  answer?: { picks: string[] } | { source: string } | { values: (number | string)[] } | { filled: string[] } | null
 }
 
 export function isCheckBlock(block: LessonBlock): block is CheckBlock {
@@ -386,6 +435,11 @@ function isValidBlock(block: unknown): block is LessonBlock {
       return typeof block.prompt === 'string' && Array.isArray(block.pairs) && block.pairs.length >= 2
     case 'number':
       return typeof block.prompt === 'string' && typeof block.answer === 'number' && Number.isFinite(block.answer)
+    case 'expression':
+      return typeof block.prompt === 'string' && typeof block.answer === 'string' && block.answer.trim().length > 0
+    case 'plot':
+      return typeof block.prompt === 'string' && [block.xMin, block.xMax, block.yMin, block.yMax, block.step].every(Number.isFinite)
+        && Array.isArray(block.points) && block.points.length > 0
     case 'parsons':
       return typeof block.prompt === 'string' && Array.isArray(block.lines) && block.lines.length >= 2
     default:
@@ -462,7 +516,7 @@ export function validateInteractiveContent(content: InteractiveLessonContent): R
         if (blank(block.name)) add(`${path}.name`, 'Give the file a name.')
         break
       case 'embed':
-        if (!isAllowedEmbed(block.url)) add(`${path}.url`, 'Use a Wokwi, Tinkercad, YouTube or H5P link.')
+        if (!isAllowedEmbed(block.url)) add(`${path}.url`, 'Use a Wokwi, Tinkercad, YouTube, H5P, PhET, GeoGebra or Desmos link.')
         if (blank(block.title)) add(`${path}.title`, 'Give the activity a title.')
         break
       case 'gallery':
@@ -498,6 +552,28 @@ export function validateInteractiveContent(content: InteractiveLessonContent): R
         if (typeof block.answer !== 'number' || !Number.isFinite(block.answer)) add(`${path}.answer`, 'Add the correct answer as a number.')
         if (block.tolerance !== undefined && !(block.tolerance >= 0)) add(`${path}.tolerance`, 'The margin must be zero or more.')
         break
+      case 'plot': {
+        if (blank(block.prompt)) add(`${path}.prompt`, 'Add an instruction.')
+        if (!(block.xMin < block.xMax)) add(`${path}.xMax`, 'The x axis needs a smallest value below its largest.')
+        if (!(block.yMin < block.yMax)) add(`${path}.yMax`, 'The y axis needs a smallest value below its largest.')
+        if (!(block.step > 0)) add(`${path}.step`, 'The grid step must be more than zero.')
+        else if ((block.xMax - block.xMin) / block.step > 100 || (block.yMax - block.yMin) / block.step > 100) {
+          add(`${path}.step`, 'That is more than 100 grid squares across. Use a bigger step or a smaller range.')
+        }
+        if (block.tolerance !== undefined && !(block.tolerance >= 0)) add(`${path}.tolerance`, 'The margin must be zero or more.')
+        if (!block.points.length || block.points.length > 30) add(`${path}.points`, 'Add between 1 and 30 points to plot.')
+        block.points.forEach((p, j) => {
+          const inside = p.x >= block.xMin && p.x <= block.xMax && p.y >= block.yMin && p.y <= block.yMax
+          if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !inside) add(`${path}.points[${j}]`, 'A point needs an x and a y inside the axes.')
+        })
+        break
+      }
+      case 'expression': {
+        if (blank(block.prompt)) add(`${path}.prompt`, 'Add a question.')
+        const problem = typeof block.answer === 'string' ? checkExpectedExpression(block.answer) : 'Add the correct answer, like 2x + 3 or (3, -2).'
+        if (problem) add(`${path}.answer`, problem)
+        break
+      }
       case 'parsons':
         if (blank(block.prompt)) add(`${path}.prompt`, 'Describe what the program should do.')
         if (block.lines.length < 2) add(`${path}.lines`, 'Add at least 2 lines.')

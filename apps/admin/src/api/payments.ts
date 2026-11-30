@@ -1,4 +1,4 @@
-import { apiErrorFrom, apiFetch, apiFetchPaged, apiHeaders, apiUrl, type PageMeta } from '@/api/client'
+import { apiErrorFrom, apiFetch, apiFetchPaged, authedFetch, type PageMeta } from '@/api/client'
 
 // Payments Phase P1: payment providers and every tenant's orders, for the platform admin
 // (payments:manage). Secret keys are write-only - responses only say whether one is set.
@@ -232,9 +232,7 @@ export function getEarnings(filters: Pick<SalesFilters, 'from' | 'to'> = {}): Pr
 
 /** Downloads the filtered sales as CSV. */
 export async function downloadSalesCsv(filters: SalesFilters = {}): Promise<void> {
-  const headers = apiHeaders()
-  headers.delete('Content-Type')
-  const response = await fetch(apiUrl(`${school}/orders/export?${salesParams(filters)}`), { headers })
+  const response = await authedFetch(`${school}/orders/export?${salesParams(filters)}`)
   if (!response.ok) throw apiErrorFrom(response.status, null, 'Failed to export sales.')
   const url = URL.createObjectURL(await response.blob())
   const link = document.createElement('a')

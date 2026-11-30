@@ -40,6 +40,30 @@ describe('Simulation', () => {
     sim.dispose()
   })
 
+  it('reports a compass bearing: clockwise from North, which is up the screen', async () => {
+    const sim = new Simulation(scene(), null)
+    // Facing +x (heading 0) is East.
+    expect(sim.sensor('bearing')).toBe(90)
+
+    // A left turn of 90 faces up the screen: North.
+    await runUntil(sim, sim.command('turn', { degrees: 90, speed: 50 }))
+    const north = sim.sensor('bearing') as number
+    expect(Math.min(north, 360 - north)).toBeLessThan(3)
+
+    // Another 90 to the left faces West (270); then 180 more to the right faces East again via South.
+    await runUntil(sim, sim.command('turn', { degrees: 90, speed: 50 }))
+    expect(Math.abs((sim.sensor('bearing') as number) - 270)).toBeLessThan(3)
+    await runUntil(sim, sim.command('turn', { degrees: -180, speed: 50 }))
+    expect(Math.abs((sim.sensor('bearing') as number) - 90)).toBeLessThan(3)
+    sim.dispose()
+
+    // Facing South: a right turn from East.
+    const south = new Simulation(scene(), null)
+    await runUntil(south, south.command('turn', { degrees: -90, speed: 50 }))
+    expect(Math.abs((south.sensor('bearing') as number) - 180)).toBeLessThan(3)
+    south.dispose()
+  })
+
   it('turns counter-clockwise for positive angles', async () => {
     const sim = new Simulation(scene(), null)
     await runUntil(sim, sim.command('turn', { degrees: 90, speed: 50 }))

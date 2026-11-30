@@ -48,6 +48,17 @@ export interface AssessmentDetail {
   questionDisplay: 'AllOnOnePage' | 'OneAtATime'
   /** One at a time: whether learners can go back to change earlier answers. */
   allowBackNavigation: boolean
+  /** The quiz draws or shuffles, so each attempt has its own questions (see getAttemptQuestions)
+   * and `questions` is empty here. */
+  usesAttemptQuestions?: boolean
+  /** How many questions each attempt has (meaningful when the quiz draws). */
+  questionCount?: number
+}
+
+/** The questions of one attempt, in the order and selection that learner got. Multiple choice
+ * options come in the order shown, and the answer at position i is for question i. */
+export function getAttemptQuestions(attemptId: string): Promise<{ attemptId: string; questions: AssessmentQuestion[] }> {
+  return apiFetch(`/api/assessment/attempts/${attemptId}/questions`)
 }
 
 // Already open to any authenticated user on the backend — no new endpoint needed for this one.

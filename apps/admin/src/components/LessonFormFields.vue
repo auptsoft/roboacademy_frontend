@@ -25,6 +25,8 @@ export interface LessonFormState {
   sceneReference: string
   /** Only meaningful when type === 'Simulation': the language learners program in. */
   programmingLanguage: ProgrammingLanguage
+  /** Syllabus topic codes, comma-separated (e.g. math.alg.quadratic-equations). */
+  topics: string
   /** Add mode only, for Video/Pdf: the file to upload once the lesson has been created. An
    * existing lesson uploads immediately instead (see the `upload` event). */
   contentFile: File | null
@@ -193,6 +195,15 @@ function insertSummary() {
 
   <!-- Simulation has no upload step - it's a reference to a scene authored separately under
        Robotics Lab -> Simulation Scenes, saved with the rest of this form. -->
+  <div class="flex flex-col gap-1.5">
+    <Label for="lesson-topics">Syllabus topics (optional)</Label>
+    <Input id="lesson-topics" v-model="form.topics" placeholder="e.g. math.alg.quadratic-equations" />
+    <p class="m-0 text-xs text-(--fg-3)">
+      Codes from the topic list, comma-separated, at most 5. They show which syllabus topics the course covers.
+    </p>
+    <p v-for="msg in Object.entries(errors).filter(([key]) => key.toLowerCase().startsWith('topics')).flatMap(([, m]) => m)" :key="msg" class="m-0 text-xs text-(--danger)">{{ msg }}</p>
+  </div>
+
   <div v-if="form.type === 'Simulation'" class="flex flex-col gap-1.5">
     <Label for="lesson-scene-reference">Simulation scene</Label>
     <SceneComboBox v-model="form.sceneReference" />

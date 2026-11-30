@@ -7,17 +7,20 @@ import {
 } from '@roboacademy/ui'
 import {
   CheckCircle2, PlayCircle, Lock, ChevronLeft, ChevronRight, ChevronDown, Layers, List,
-  Loader2, AlertTriangle, Compass, ArrowRight, ExternalLink, CloudOff,
+  Loader2, AlertTriangle, Compass, ArrowRight, ExternalLink, CloudOff, Download,
   Video, BookOpen, Puzzle, Cpu, FileText,
   ClipboardCheck, PenLine, UploadCloud, Paperclip, Sparkles, PanelLeftClose, MessagesSquare,
 } from 'lucide-vue-next'
 import { ApiError } from '@/api/client'
 import { getCourse, getCourseResumePoint, recordLessonProgress, getLessonPlaybackUrl, combinedProgressPercent, type CourseDetail, type CourseLessonDetail, type CourseResumePoint } from '@/api/learning'
+import SimulationLoading from '@/components/simulation/SimulationLoading.vue'
 import TutorPanel from '@/components/tutor/TutorPanel.vue'
 import CourseQAPanel from '@/components/community/CourseQAPanel.vue'
 import { brandingKey, featureConfirmed } from '@/branding'
 import { useAIAvailability } from '@/composables/useAIAvailability'
 import { useLessonAnswers } from '@/composables/useLessonAnswers'
+import { downloadLessonFiles } from '@/composables/useLessonAssets'
+import { planModuleDownload } from '@/lib/offline-download'
 import { useAttemptDraft } from '@/composables/useAttemptDraft'
 import AttemptTimer from '@/components/assessment/AttemptTimer.vue'
 import QuizForm from '@/components/assessment/QuizForm.vue'
@@ -29,8 +32,8 @@ import { kvGet, kvSet } from '@/lib/offline-store'
 import { getCurrentUser } from '@/store/auth'
 import { renderRichText } from '@/lib/rich-text'
 import {
-  listModuleAssessments, getAssessment, listMyAttempts, startAttempt, submitAttempt, getAttemptFileUploadUrl, saveAttemptDraft,
-  type AssessmentSummary, type AssessmentDetail, type AttemptSummary,
+  listModuleAssessments, getAssessment, getAttemptQuestions, listMyAttempts, startAttempt, submitAttempt, getAttemptFileUploadUrl, saveAttemptDraft,
+  type AssessmentSummary, type AssessmentDetail, type AssessmentQuestion, type AttemptSummary,
 } from '@/api/assessment'
 import { useAchievements } from '@/composables/useAchievements'
 
@@ -187,7 +190,54 @@ function lessonState(lessonId: string): LessonState {
   return thisIndex < nextIndex ? 'done' : 'locked'
 }
 
+// Save a module's files on this device before going offline (the course and its lessons are kept as they're opened).
+const offlineStatus = ref<Record<string, { state: 'saving' | 'done' | 'error'; message: string }>>({})
+
+async function saveModuleOffline(moduleId: string) {
+  const mod = course.value?.modules.find(m => m.id === moduleId)
+  if (!mod || !course.value) return
+  const plan = planModuleDownload(mod.lessons)
+  offlineStatus.value = { ...offlineStatus.value, [moduleId]: { state: 'saving', message: 'Saving…' } }
+  let saved = 0
+  let failed = 0
+  try {
+    for (const lesson of plan.lessons) {
+      const result = await downloadLessonFiles(course.value.id, lesson.lessonId, lesson.content)
+      saved += result.saved + result.already
+      failed += result.failed
+    }
+    const skipped = plan.skippedVideosAndPdfs ? ` ${plan.skippedVideosAndPdfs} video or PDF lesson${plan.skippedVideosAndPdfs === 1 ? ' is' : 's are'} not saved.` : ''
+    offlineStatus.value = {
+      ...offlineStatus.value,
+      [moduleId]: failed
+        ? { state: 'error', message: `Saved ${saved} file${saved === 1 ? '' : 's'}; ${failed} could not be saved. Try again on a better connection.${skipped}` }
+        : { state: 'done', message: plan.fileCount === 0 ? `Nothing to save: this module's text and questions are already on your device.${skipped}` : `Saved ${saved} file${saved === 1 ? '' : 's'} for offline.${skipped}` },
+    }
+  } catch {
+    offlineStatus.value = { ...offlineStatus.value, [moduleId]: { state: 'error', message: 'Could not save. Check your connection and try again.' } }
+  }
+}
+
+/** Modules that haven't opened yet (a later term's, say), with the date. */
+const closedModules = computed(() => new Map(
+  (course.value?.modules ?? []).filter(m => m.isLocked).map(m => [m.id, {
+    reason: m.lockReason ?? 'NotYet',
+    date: (m.lockReason === 'Closed' ? m.availableUntil : m.availableFrom) ?? null,
+  }] as const)))
+
+function opensOn(iso: string | null | undefined): string {
+  return iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : ''
+}
+
 const contentKind = computed<'lesson' | 'assessment'>(() => selectedItem.value?.kind === 'assessment' ? 'assessment' : 'lesson')
+
+/** Set when the lesson or assessment on screen is in a module that hasn't opened yet. */
+const selectedModuleClosed = computed<{ reason: 'NotYet' | 'Closed'; date: string | null } | null>(() => {
+  const moduleId = selectedItem.value?.kind === 'assessment'
+    ? selectedAssessmentContext.value?.summary.moduleId
+    : selectedFlat.value?.moduleId
+  return moduleId && closedModules.value.has(moduleId) ? closedModules.value.get(moduleId)! : null
+})
 
 const selectedFlat = computed(() => {
   if (!flatLessons.value.length) return null
@@ -387,7 +437,11 @@ function advanceLocally(completed: CourseLessonDetail) {
 
 // Loaded on demand: the simulator (physics WASM, Blockly, three.js) is several megabytes, and
 // only Simulation lessons need it.
-const SimulationLesson = defineAsyncComponent(() => import('@/components/simulation/SimulationLesson.vue'))
+const SimulationLesson = defineAsyncComponent({
+  loader: () => import('@/components/simulation/SimulationLesson.vue'),
+  loadingComponent: SimulationLoading,
+  delay: 100,
+})
 const simGraded = ref<{ score: number; passed: boolean } | null>(null)
 
 // Lesson types arrive from the backend enum in PascalCase, but have been compared both ways in
@@ -554,6 +608,16 @@ watch(selectedItem, () => {
 const assessmentDetailState = ref<'idle' | 'loading' | 'loaded' | 'error'>('idle')
 const assessmentDetailError = ref('')
 const assessmentDetail = ref<AssessmentDetail | null>(null)
+// A quiz that draws or shuffles gives each attempt its own questions, fetched once the attempt exists.
+const attemptQuestions = ref<AssessmentQuestion[]>([])
+const quizQuestions = computed<AssessmentQuestion[]>(() =>
+  assessmentDetail.value?.usesAttemptQuestions ? attemptQuestions.value : (assessmentDetail.value?.questions ?? []))
+
+async function loadAttemptQuestions(attempt: AttemptSummary | null) {
+  attemptQuestions.value = []
+  if (!assessmentDetail.value?.usesAttemptQuestions || !attempt) return
+  attemptQuestions.value = (await getAttemptQuestions(attempt.id)).questions
+}
 
 const myAttempts = ref<AttemptSummary[]>([])
 const currentAttempt = computed(() => myAttempts.value[0] ?? null)
@@ -590,7 +654,7 @@ const timeUp = ref(false)
 const timeUpError = ref('')
 
 function resetAnswerState() {
-  quizAnswers.value = assessmentDetail.value ? assessmentDetail.value.questions.map(() => null) : []
+  quizAnswers.value = assessmentDetail.value ? quizQuestions.value.map(() => null) : []
   writtenResponse.value = ''
   selectedFile.value = null
   uploadedFileKey.value = null
@@ -604,7 +668,7 @@ function resetAnswerState() {
 function restoreDraft(attempt: AttemptSummary | null) {
   if (!attempt || attempt.status !== 'InProgress' || !assessmentDetail.value) return
   const draft = attempt.draft
-  const count = assessmentDetail.value.questions.length
+  const count = quizQuestions.value.length
   if (draft?.responses) quizAnswers.value = Array.from({ length: count }, (_, i) => draft.responses![i] ?? null)
   if (draft?.responseText) writtenResponse.value = draft.responseText
   if (draft?.fileReference) uploadedFileKey.value = draft.fileReference
@@ -658,6 +722,7 @@ async function loadAssessmentDetail(assessmentId: string) {
     assessmentDetail.value = detail
     myAttempts.value = attempts
     attemptsLoadedAt.value = Date.now()
+    await loadAttemptQuestions(attempts[0]?.status === 'InProgress' ? attempts[0] : null)
     resetAnswerState()
     restoreDraft(attempts[0] ?? null)
     assessmentDetailState.value = 'loaded'
@@ -693,6 +758,7 @@ async function startAttemptFlow() {
     const assessmentId = selectedAssessmentContext.value.summary.id
     await startAttempt(assessmentId)
     await refreshMyAttempts(assessmentId)
+    await loadAttemptQuestions(currentAttempt.value)
     resetAnswerState()
     // Starting again on an attempt still in time resumes it, answers and all.
     restoreDraft(currentAttempt.value)
@@ -747,7 +813,7 @@ async function submitCurrentAttempt(options: { timeUp?: boolean } = {}) {
   if (!currentAttempt.value || !assessmentDetail.value || !selectedAssessmentContext.value) return
 
   // When time's up, whatever is there is handed in - unanswered questions just score nothing.
-  const questions = assessmentDetail.value.questions
+  const questions = quizQuestions.value
   if (!options.timeUp) {
     if (assessmentDetail.value.type === 'Quiz'
       && questions.some((q, i) => !isQuizResponseComplete(q.kind ?? 'choice', q.definition, quizAnswers.value[i] ?? null))) {
@@ -877,6 +943,9 @@ watch(() => route.params.id, load, { immediate: true })
           >
             <span class="text-[11px] font-bold uppercase tracking-wide text-(--fg-4)">
               {{ String(mod.order).padStart(2, '0') }}. {{ mod.title }}
+              <span v-if="mod.isLocked" class="ml-1.5 inline-flex items-center gap-1 font-medium normal-case tracking-normal">
+                <Lock :size="11" /> {{ mod.lockReason === 'Closed' ? `Closed ${opensOn(mod.availableUntil)}` : `Opens ${opensOn(mod.availableFrom)}` }}
+              </span>
             </span>
             <ChevronDown
               :size="13"
@@ -884,6 +953,21 @@ watch(() => route.params.id, load, { immediate: true })
               :class="!expandedModuleIds.has(mod.id) && '-rotate-90'"
             />
           </button>
+          <div v-show="expandedModuleIds.has(mod.id) && !mod.isLocked" class="flex flex-col gap-0.5 px-3.5">
+            <button
+              type="button"
+              class="inline-flex w-fit items-center gap-1.5 border-0 bg-transparent p-0 text-[11px] font-medium text-(--fg-3) cursor-pointer hover:text-(--fg-1) disabled:cursor-default disabled:opacity-60"
+              :disabled="offlineStatus[mod.id]?.state === 'saving'"
+              @click="saveModuleOffline(mod.id)"
+            >
+              <Loader2 v-if="offlineStatus[mod.id]?.state === 'saving'" :size="12" class="animate-spin" />
+              <Download v-else :size="12" />
+              Save this module for offline
+            </button>
+            <span v-if="offlineStatus[mod.id]" class="text-[11px]" :class="offlineStatus[mod.id]!.state === 'error' ? 'text-(--danger)' : 'text-(--fg-4)'" aria-live="polite">
+              {{ offlineStatus[mod.id]!.message }}
+            </span>
+          </div>
           <template v-for="item in (moduleItems.get(mod.id) ?? [])" :key="item.kind + '-' + (item.kind === 'lesson' ? item.lesson.id : item.assessment.id)">
             <div
               v-if="item.kind === 'lesson'"
@@ -990,7 +1074,16 @@ watch(() => route.params.id, load, { immediate: true })
         </template>
       </div>
 
-      <template v-if="contentKind === 'lesson' && selectedFlat">
+      <RaCard v-if="selectedModuleClosed" :padding="28" class="flex flex-col items-center gap-2 text-center">
+        <Lock :size="28" class="text-(--fg-3)" />
+        <h2 class="m-0 text-lg font-bold text-(--fg-1)">{{ selectedModuleClosed.reason === 'Closed' ? 'This module has closed' : "This module isn't open yet" }}</h2>
+        <p v-if="selectedModuleClosed.date" class="m-0 text-sm text-(--fg-3)">
+          It {{ selectedModuleClosed.reason === 'Closed' ? 'closed' : 'opens' }} on {{ opensOn(selectedModuleClosed.date) }}.
+        </p>
+        <p v-else class="m-0 text-sm text-(--fg-3)">Your teacher will open it soon.</p>
+      </RaCard>
+
+      <template v-else-if="contentKind === 'lesson' && selectedFlat">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-2 mb-3">
           <RaChip tone="info">{{ selectedFlat.moduleTitle }}</RaChip>
           <span v-if="course.level" class="inline-flex items-center gap-1.5 text-xs text-(--fg-3)"><Layers :size="12" /> {{ course.level }}</span>
@@ -1214,7 +1307,7 @@ watch(() => route.params.id, load, { immediate: true })
               v-model:answers="quizAnswers"
               v-model:current="currentQuestion"
               v-model:furthest="furthestQuestion"
-              :questions="assessmentDetail.questions"
+              :questions="quizQuestions"
               :display="assessmentDetail.questionDisplay ?? 'AllOnOnePage'"
               :allow-back="assessmentDetail.allowBackNavigation ?? true"
               :disabled="submitState === 'submitting'"
@@ -1244,7 +1337,7 @@ watch(() => route.params.id, load, { immediate: true })
             </RaCard>
 
             <RaButton
-              v-if="assessmentDetail.type !== 'Quiz' || assessmentDetail.questionDisplay !== 'OneAtATime' || currentQuestion >= assessmentDetail.questions.length"
+              v-if="assessmentDetail.type !== 'Quiz' || assessmentDetail.questionDisplay !== 'OneAtATime' || currentQuestion >= quizQuestions.length"
               class="mt-6"
               :disabled="submitState === 'submitting' || uploadState === 'uploading'"
               @click="submitCurrentAttempt()"

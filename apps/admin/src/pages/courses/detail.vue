@@ -15,6 +15,9 @@ import CoursePublishCard from '@/components/CoursePublishCard.vue'
 import CourseVisibilityCard from '@/components/CourseVisibilityCard.vue'
 import CourseCertificationCard from '@/components/CourseCertificationCard.vue'
 import CoursePriceCard from '@/components/CoursePriceCard.vue'
+import CourseTopicCoverage from '@/components/CourseTopicCoverage.vue'
+import CourseReleaseScheduleCard from '@/components/CourseReleaseScheduleCard.vue'
+import CourseTopicResultsCard from '@/components/CourseTopicResultsCard.vue'
 import { hasPermission } from '@/store/auth'
 import { hasTenantFeature } from '@/branding'
 import CourseModuleHeader, { type CourseModuleEditForm } from '@/components/CourseModuleHeader.vue'
@@ -496,7 +499,7 @@ const lessonSubmitting = ref(false)
 const lessonErrors = ref<Record<string, string[]>>({})
 const lessonForm = ref<LessonFormState>({
   title: '', type: 'Video', isRequired: true, allowUnenrolled: false, order: 1, context: '',
-  sceneReference: '', programmingLanguage: 'Blocks', contentFile: null,
+  sceneReference: '', programmingLanguage: 'Blocks', topics: '', contentFile: null,
 })
 
 function openAddLesson(mod: CourseModuleItem) {
@@ -504,7 +507,7 @@ function openAddLesson(mod: CourseModuleItem) {
   lessonForm.value = {
     title: '', type: 'Video', isRequired: true, allowUnenrolled: false,
     order: orderedItems(mod).length + 1, context: '', sceneReference: '', programmingLanguage: 'Blocks',
-    contentFile: null,
+    topics: '', contentFile: null,
   }
   lessonErrors.value = {}
 }
@@ -518,6 +521,7 @@ function openEditLesson(moduleId: string, lesson: LessonItem) {
     // prefilling regardless means it's not lost if the admin flips the type dropdown back and forth.
     sceneReference: lesson.contentReference ?? '',
     programmingLanguage: lesson.programmingLanguage ?? 'Blocks',
+    topics: (lesson.topics ?? []).join(', '),
     contentFile: null,
   }
   lessonErrors.value = {}
@@ -548,6 +552,7 @@ async function submitLessonDialog() {
       title: lessonForm.value.title, type: lessonForm.value.type, isRequired: lessonForm.value.isRequired,
       allowUnenrolled: lessonForm.value.allowUnenrolled,
       context: lessonForm.value.context || null, order: Number(lessonForm.value.order),
+      topics: lessonForm.value.topics.split(',').map((t) => t.trim()).filter(Boolean),
       ...(lessonForm.value.type === 'Simulation' ? { programmingLanguage: lessonForm.value.programmingLanguage } : {}),
     })
     // Simulation has no upload step (unlike Video/Pdf's openUpload), so its reference is saved
@@ -839,7 +844,8 @@ const assessmentCreating = ref(false)
 const assessmentErrors = ref<Record<string, string[]>>({})
 const assessmentForm = ref<AssessmentFormState>({
   type: 'Quiz', title: '', isRequired: true, allowUnenrolled: false, order: 1,
-  maxAttempts: '', timeLimitMinutes: '', questionDisplay: 'AllOnOnePage', allowBackNavigation: true, passMark: 50, prompt: '',
+  maxAttempts: '', timeLimitMinutes: '', questionDisplay: 'AllOnOnePage', allowBackNavigation: true,
+  shuffleQuestions: false, shuffleOptions: false, drawRules: [], passMark: 50, prompt: '',
   acceptedContentTypes: '', maxFileSizeBytes: '',
   questions: [newQuestionRow()],
 })
@@ -848,7 +854,8 @@ function openAddAssessment(mod: CourseModuleItem) {
   addAssessmentModuleId.value = mod.id
   assessmentForm.value = {
     type: 'Quiz', title: '', isRequired: true, allowUnenrolled: false, order: orderedItems(mod).length + 1,
-    maxAttempts: '', timeLimitMinutes: '', questionDisplay: 'AllOnOnePage', allowBackNavigation: true, passMark: 50, prompt: '',
+    maxAttempts: '', timeLimitMinutes: '', questionDisplay: 'AllOnOnePage', allowBackNavigation: true,
+    shuffleQuestions: false, shuffleOptions: false, drawRules: [], passMark: 50, prompt: '',
     acceptedContentTypes: '', maxFileSizeBytes: '',
     questions: [newQuestionRow()],
   }
@@ -875,6 +882,9 @@ async function submitAddAssessment() {
       request.questions = assessmentForm.value.questions.map(rowToQuestionInput)
       request.questionDisplay = assessmentForm.value.questionDisplay
       request.allowBackNavigation = assessmentForm.value.allowBackNavigation
+      request.shuffleQuestions = assessmentForm.value.shuffleQuestions
+      request.shuffleOptions = assessmentForm.value.shuffleOptions
+      request.drawRules = assessmentForm.value.drawRules.filter(r => r.tag.trim())
     } else if (assessmentForm.value.type === 'Written') {
       request.prompt = assessmentForm.value.prompt
     } else {
@@ -1156,6 +1166,12 @@ async function copyToTenants(targetTenantIds: string[]) {
               </CollapsibleContent>
             </Collapsible>
           </RaCard>
+
+          <CourseTopicCoverage :modules="course.modules" />
+
+          <CourseTopicResultsCard :course-id="course.id" />
+
+          <CourseReleaseScheduleCard :course-id="course.id" @saved="loadCourse" />
 
           <CourseVisibilityCard
             v-if="canManageVisibility"

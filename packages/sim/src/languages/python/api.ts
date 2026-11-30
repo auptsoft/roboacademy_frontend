@@ -16,6 +16,7 @@ const WHEELED_PY_API: ApiEntry[] = [
   { name: 'x', signature: 'x()', info: 'The robot\'s x position, in cm.', apply: 'x()' },
   { name: 'z', signature: 'z()', info: 'The robot\'s z position, in cm.', apply: 'z()' },
   { name: 'heading', signature: 'heading()', info: 'Which way the robot faces, in degrees. 0 is along +x; turning left increases it.', apply: 'heading()' },
+  { name: 'bearing', signature: 'bearing()', info: 'The compass bearing the robot faces, 0 to 360 degrees clockwise from North (up the screen). East is 90.', apply: 'bearing()' },
 ]
 
 const ARM_PY_API: ApiEntry[] = [

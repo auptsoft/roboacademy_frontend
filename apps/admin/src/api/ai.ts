@@ -1,5 +1,5 @@
 import type { LessonBlock } from '@roboacademy/ui'
-import { apiErrorFrom, apiFetch, apiHeaders, apiUrl } from '@/api/client'
+import { apiErrorFrom, apiFetch, authedFetch } from '@/api/client'
 
 // --- Availability (any signed-in user) ---
 
@@ -399,9 +399,8 @@ export async function askStaffAssistant(
   conversationId: string, content: string, page: string | null,
   handlers: StaffAssistantStreamHandlers, signal: AbortSignal,
 ): Promise<void> {
-  const response = await fetch(apiUrl(`/api/ai/staff-assistant/conversations/${conversationId}/messages`), {
+  const response = await authedFetch(`/api/ai/staff-assistant/conversations/${conversationId}/messages`, {
     method: 'POST',
-    headers: apiHeaders(),
     body: JSON.stringify({ content, page }),
     signal,
   })

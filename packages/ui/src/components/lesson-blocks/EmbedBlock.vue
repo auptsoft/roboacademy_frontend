@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { MonitorPlay } from 'lucide-vue-next'
 import { isAllowedEmbed, type EmbedBlock } from './types'
 
-// An outside activity (Wokwi, Tinkercad, YouTube, H5P). Simulators are heavy, so the frame only
+// An outside activity (Wokwi, Tinkercad, YouTube, H5P, PhET, GeoGebra, Desmos). Simulators are heavy, so the frame only
 // loads when the learner asks for it - on 3G that's the difference between a lesson that opens
 // and one that stalls. Sandboxed, and only ever from the allowlisted hosts.
 const props = defineProps<{ block: EmbedBlock }>()

@@ -258,6 +258,9 @@ class _WheeledRobot(_RobotBase):
     async def heading(self):
         return await self._sensor("heading")
 
+    async def bearing(self):
+        return await self._sensor("bearing")
+
 
 class _ArmRobot(_RobotBase):
     """The robot arm, in the same units as the blocks: centimetres, degrees, seconds and % speed."""

@@ -105,6 +105,10 @@ class WheeledRobot implements RobotInstance {
         return round(pose.z, 3)
       case 'heading':
         return round(pose.heading, 1)
+      case 'bearing':
+        // Heading 0 faces +x (East, bearing 090) and turning left raises the heading, so a left turn of
+        // 90 faces up the screen (North, bearing 000): bearing = 90 - heading, as a number from 0 to 360.
+        return round((((90 - pose.heading) % 360) + 360) % 360, 1)
       default:
         throw new CommandError(`Unknown sensor "${name}".`, 'invalid')
     }
