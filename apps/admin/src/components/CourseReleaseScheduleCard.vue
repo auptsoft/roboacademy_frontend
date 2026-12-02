@@ -10,6 +10,8 @@ import {
   getReleaseSchedule, setClassReleaseSchedule, setReleaseSchedule,
   type ModuleDates, type ReleaseSchedule,
 } from '@/api/learning'
+import { closesIso, lastOpenDay, opensIso, toDateInput } from '@/lib/release-dates'
+import ReleaseDateRows from '@/components/release/ReleaseDateRows.vue'
 
 /**
  * When each module of a course opens and closes to learners: the pacing of a term. The course has
@@ -37,40 +39,14 @@ const classes = computed(() => schedule.value?.classes ?? [])
 const editingClass = computed(() => target.value !== COURSE)
 const canEdit = computed(() => (editingClass.value ? true : schedule.value?.canSetCourseDates ?? false))
 
-/** An ISO time as the local calendar date the teacher meant. */
-function toDate(iso: string | null | undefined): string {
-  if (!iso) return ''
-  const d = new Date(iso)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
-/** Opens at the start of that day, in the browser's time zone (the teacher's school). */
-function opensIso(date: string): string | null {
-  return date ? new Date(`${date}T00:00:00`).toISOString() : null
-}
-
-/** "Open through 20 March" closes at the start of the 21st, so the whole of the 20th counts. */
-function closesIso(date: string): string | null {
-  if (!date) return null
-  const end = new Date(`${date}T00:00:00`)
-  end.setDate(end.getDate() + 1)
-  return end.toISOString()
-}
-
-/** The last open day of a closing time (the day before it, since closing is at the start of a day). */
-function lastDay(iso: string | null | undefined): string {
-  if (!iso) return ''
-  return toDate(new Date(new Date(iso).getTime() - 1).toISOString())
-}
-
 function fill() {
   const data = schedule.value
   if (!data) return
   const dates = editingClass.value
     ? (data.classes.find(c => c.classId === target.value)?.modules ?? [])
     : data.modules
-  from.value = Object.fromEntries(data.modules.map(m => [m.moduleId, toDate(dates.find(d => d.moduleId === m.moduleId)?.availableFrom)]))
-  through.value = Object.fromEntries(data.modules.map(m => [m.moduleId, lastDay(dates.find(d => d.moduleId === m.moduleId)?.availableUntil)]))
+  from.value = Object.fromEntries(data.modules.map(m => [m.moduleId, toDateInput(dates.find(d => d.moduleId === m.moduleId)?.availableFrom)]))
+  through.value = Object.fromEntries(data.modules.map(m => [m.moduleId, lastOpenDay(dates.find(d => d.moduleId === m.moduleId)?.availableUntil)]))
 }
 
 async function load() {
@@ -90,11 +66,6 @@ async function load() {
 
 watch(open, (isOpen) => { if (isOpen && !schedule.value) void load() })
 watch(target, fill)
-
-function followCourse(moduleId: string) {
-  from.value[moduleId] = ''
-  through.value[moduleId] = ''
-}
 
 async function save() {
   if (!schedule.value) return
@@ -120,8 +91,6 @@ async function save() {
     saving.value = false
   }
 }
-
-const dateInput = 'h-9 rounded-(--ra-md) border border-(--line-2) bg-(--bg-3) px-2.5 text-sm text-(--fg-2) outline-none disabled:opacity-60'
 </script>
 
 <template>
@@ -166,25 +135,10 @@ const dateInput = 'h-9 rounded-(--ra-md) border border-(--line-2) bg-(--bg-3) px
             </p>
 
             <form v-else class="flex flex-col gap-3" @submit.prevent="save">
-              <div v-for="module in schedule.modules" :key="module.moduleId" class="flex flex-wrap items-center justify-between gap-2 text-sm">
-                <span class="text-(--fg-2)">{{ String(module.order).padStart(2, '0') }}. {{ module.title }}</span>
-                <span class="flex flex-wrap items-center gap-2">
-                  <label class="flex items-center gap-1.5 text-xs text-(--fg-3)">
-                    Opens
-                    <input v-model="from[module.moduleId]" type="date" :disabled="!canEdit" :aria-label="`Opens on, ${module.title}`" :class="dateInput">
-                  </label>
-                  <label class="flex items-center gap-1.5 text-xs text-(--fg-3)">
-                    Open through
-                    <input v-model="through[module.moduleId]" type="date" :disabled="!canEdit" :aria-label="`Open through, ${module.title}`" :class="dateInput">
-                  </label>
-                  <Button
-                    v-if="canEdit && (from[module.moduleId] || through[module.moduleId])"
-                    variant="ghost" size="sm" type="button" @click="followCourse(module.moduleId)"
-                  >
-                    {{ editingClass ? 'Follow the course' : 'Clear' }}
-                  </Button>
-                </span>
-              </div>
+              <ReleaseDateRows
+                v-model:from="from" v-model:through="through"
+                :modules="schedule.modules" :for-class="editingClass" :disabled="!canEdit"
+              />
               <Button v-if="canEdit" type="submit" class="self-start" :disabled="saving">{{ saving ? 'Saving…' : 'Save schedule' }}</Button>
             </form>
           </template>
