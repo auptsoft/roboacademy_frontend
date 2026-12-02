@@ -40,6 +40,13 @@ export function getExpiresAt(): number | null {
   return raw ? Number(raw) : null
 }
 
+// True once the access token is past (or within skewMs of) its expiry. False when there is no
+// session at all, so callers can tell "needs refreshing" from "never signed in".
+export function isAccessTokenExpiring(skewMs = 60_000): boolean {
+  const expiresAt = getExpiresAt()
+  return expiresAt !== null && Date.now() >= expiresAt - skewMs
+}
+
 export function getStoredUser(): AuthUser | null {
   const raw = localStorage.getItem(USER_KEY)
   return raw ? (JSON.parse(raw) as AuthUser) : null
@@ -62,6 +69,11 @@ export function getStoredTenantId(): string | null {
 export function getTenantId(): string {
   const PLATFORM_TENANT_ID = getEnv('VITE_PLATFORM_TENANT_ID')
   return getStoredTenantId() || PLATFORM_TENANT_ID
+}
+
+// The tenant the platform admin's own (non-impersonated) session belongs to.
+export function getHomeTenantId(): string {
+  return localStorage.getItem(HOME_TENANT_ID_KEY) || getEnv('VITE_PLATFORM_TENANT_ID')
 }
 
 export function setStoredTenantId(tenantId: string): void {

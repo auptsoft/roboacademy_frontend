@@ -77,5 +77,7 @@ export const diffDrive: RobotCapability = {
     { name: 'pos_x', label: 'position x', kind: 'number', unit: 'm', hideable: true },
     { name: 'pos_z', label: 'position z', kind: 'number', unit: 'm', hideable: true },
     { name: 'heading', label: 'heading', kind: 'number', unit: '°', hideable: true },
+    // Compass bearing, as taught in maths: 0 to 360 clockwise from North (up the screen).
+    { name: 'bearing', label: 'compass bearing', kind: 'number', unit: '°', hideable: true },
   ],
 }

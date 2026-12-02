@@ -1,4 +1,4 @@
-import type { ClozeBlock, LabelDiagramBlock, MatchBlock, NumberBlock, OrderBlock, ParsonsBlock } from '@roboacademy/ui'
+import type { ClozeBlock, ExpressionBlock, LabelDiagramBlock, MatchBlock, NumberBlock, OrderBlock, ParsonsBlock } from '@roboacademy/ui'
 import { newBlock } from '@/lib/lesson-blocks'
 
 /**
@@ -6,11 +6,11 @@ import { newBlock } from '@/lib/lesson-blocks'
  * GradedQuestions). In admin they're edited as lesson-block-shaped objects, so the same
  * QuestionFields editor serves lessons, quizzes and the question bank.
  */
-export type GradedQuestion = OrderBlock | ClozeBlock | MatchBlock | NumberBlock | ParsonsBlock | LabelDiagramBlock
+export type GradedQuestion = OrderBlock | ClozeBlock | MatchBlock | NumberBlock | ExpressionBlock | ParsonsBlock | LabelDiagramBlock
 export type GradedKind = GradedQuestion['type']
 export type QuizKind = 'choice' | GradedKind
 
-export const GRADED_KINDS: GradedKind[] = ['order', 'cloze', 'match', 'number', 'parsons', 'label-diagram']
+export const GRADED_KINDS: GradedKind[] = ['order', 'cloze', 'match', 'number', 'expression', 'parsons', 'label-diagram']
 
 export const QUIZ_KIND_LABELS: Record<QuizKind, string> = {
   choice: 'Multiple choice',
@@ -18,6 +18,7 @@ export const QUIZ_KIND_LABELS: Record<QuizKind, string> = {
   cloze: 'Fill in the blanks',
   match: 'Match the pairs',
   number: 'Number answer',
+  expression: 'Algebra answer',
   parsons: 'Code builder',
   'label-diagram': 'Label the diagram',
 }

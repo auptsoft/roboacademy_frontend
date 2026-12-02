@@ -1,5 +1,6 @@
 import { seededShuffle } from '../lesson-blocks/shuffle'
 import { parseCloze } from '../lesson-blocks/types'
+import { evaluateNumber, expressionsEquivalent } from '../../lib/math-answer'
 import type { QuizDefinition, QuizQuestionKind, QuizResponse } from './types'
 
 /**
@@ -27,7 +28,7 @@ interface Draft {
   mode?: 'text' | 'code'
   distractors?: string[] | Item[]
   pairs?: { id: string; left: string; right: string }[]
-  answer?: number
+  answer?: number | string
   tolerance?: number
   unit?: string
   language?: string
@@ -93,11 +94,16 @@ export function quizPreview(
       return {
         definition: { prompt, unit: draft.unit },
         grade: r => {
-          const value = typeof r === 'string' ? Number(r.trim().replace(/\s/g, '').replace(',', '.')) : NaN
+          const value = typeof r === 'string' ? evaluateNumber(r) : null
           const answer = draft.answer
-          if (!Number.isFinite(value) || typeof answer !== 'number') return 0
+          if (value === null || typeof answer !== 'number') return 0
           return Math.abs(value - answer) <= (draft.tolerance ?? 0) + 1e-9 * Math.max(1, Math.abs(answer)) ? 1 : 0
         },
+      }
+    case 'expression':
+      return {
+        definition: { prompt },
+        grade: r => (typeof r === 'string' && typeof draft.answer === 'string' && expressionsEquivalent(draft.answer, r) ? 1 : 0),
       }
     case 'parsons': {
       const lines = draft.lines ?? []

@@ -1,5 +1,6 @@
 import { Marked, type Tokens } from 'marked'
 import DOMPurify from 'dompurify'
+import { mathExtensions, MATH_TAGS, MATH_ATTRS } from '@roboacademy/ui'
 
 // Renders a staff-assistant reply (model output, so untrusted) as Markdown, more strictly than
 // renderRichText: basic formatting tags only (no images, media, forms, styles or event handlers),
@@ -10,8 +11,9 @@ const ALLOWED_TAGS = [
   'p', 'br', 'strong', 'b', 'em', 'i', 'code', 'pre', 'blockquote', 'hr',
   'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
   'table', 'thead', 'tbody', 'tr', 'th', 'td', 'a', 'del',
+  ...MATH_TAGS,
 ]
-const ALLOWED_ATTR = ['href', 'data-app-link']
+const ALLOWED_ATTR = ['href', 'data-app-link', ...MATH_ATTRS]
 
 /** An admin app path, and no tricks like "/x/../" or "//host". */
 export function isAdminPath(href: string): boolean {
@@ -24,6 +26,7 @@ const escapeHtml = (text: string) =>
 const marked = new Marked({
   gfm: true,
   breaks: true,
+  extensions: mathExtensions,
   renderer: {
     link(this: { parser: { parseInline: (tokens: Tokens.Generic[]) => string } }, { href, tokens }: Tokens.Link) {
       const label = this.parser.parseInline(tokens)

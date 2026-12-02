@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { marked } from 'marked'
-import DOMPurify from 'dompurify'
+import { renderRichText } from '@/lib/rich-text'
 import { Button } from '@/components/ui/button'
 
 const props = defineProps<{
@@ -16,15 +15,15 @@ const emit = defineEmits<{
 
 const previewing = ref(false)
 
-// Author's choice of raw HTML or Markdown - marked passes raw HTML through untouched, and
-// DOMPurify sanitizes the combined output before it's rendered via v-html.
-const renderedHtml = computed(() => DOMPurify.sanitize(marked.parse(props.modelValue ?? '', { async: false })))
+// The same renderer learners see: raw HTML or Markdown, plus maths between $…$ (inline) or $$…$$
+// (display), sanitised before it's rendered via v-html.
+const renderedHtml = computed(() => renderRichText(props.modelValue))
 </script>
 
 <template>
   <div class="flex flex-col gap-2">
     <div class="flex items-center justify-between">
-      <span class="text-xs text-(--fg-4)">HTML or Markdown</span>
+      <span class="text-xs text-(--fg-4)">HTML or Markdown · maths: $x^2$ or $$\frac{a}{b}$$</span>
       <Button variant="ghost" size="sm" type="button" @click="previewing = !previewing">
         {{ previewing ? 'Edit' : 'Preview' }}
       </Button>

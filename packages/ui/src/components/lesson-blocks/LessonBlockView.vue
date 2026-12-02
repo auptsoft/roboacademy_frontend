@@ -11,6 +11,8 @@ import FallbackBlock from './FallbackBlock.vue'
 import ClozeBlock from './ClozeBlock.vue'
 import MatchBlock from './MatchBlock.vue'
 import NumberBlock from './NumberBlock.vue'
+import ExpressionBlock from './ExpressionBlock.vue'
+import PlotBlock from './PlotBlock.vue'
 import ParsonsBlock from './ParsonsBlock.vue'
 import { isCheckBlock, type BlockResult, type LessonBlock, type LessonBlockRenderers } from './types'
 
@@ -37,6 +39,8 @@ function onResolved(result: BlockResult) {
     <ClozeBlock v-else-if="block.type === 'cloze'" :block="block" :result="result" @resolved="onResolved" />
     <MatchBlock v-else-if="block.type === 'match'" :block="block" :result="result" @resolved="onResolved" />
     <NumberBlock v-else-if="block.type === 'number'" :block="block" :result="result" @resolved="onResolved" />
+    <ExpressionBlock v-else-if="block.type === 'expression'" :block="block" :result="result" @resolved="onResolved" />
+    <PlotBlock v-else-if="block.type === 'plot'" :block="block" :result="result" @resolved="onResolved" />
     <ParsonsBlock v-else-if="block.type === 'parsons'" :block="block" :result="result" @resolved="onResolved" />
     <component :is="renderers?.program ?? FallbackBlock" v-else :block="block" :result="result" @resolved="onResolved" />
   </div>

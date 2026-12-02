@@ -187,7 +187,8 @@ onBeforeUnmount(() => void flushSave())
 <template>
   <div class="mt-6">
     <RaCard v-if="loadState !== 'ready' || !lesson" :padding="28" class="text-center">
-      <div class="text-sm font-semibold text-(--fg-1) mb-2">
+      <div class="text-sm font-semibold text-(--fg-1) mb-2 inline-flex items-center justify-center gap-2" :role="loadState === 'loading' ? 'status' : undefined">
+        <Loader2 v-if="loadState === 'loading'" :size="16" class="animate-spin" aria-hidden="true" />
         {{ loadState === 'error' ? 'This simulation could not be opened' : 'Preparing your simulation…' }}
       </div>
       <p v-if="loadState === 'error'" class="m-0 text-[13px] text-(--fg-3) max-w-120 mx-auto">{{ loadError }}</p>

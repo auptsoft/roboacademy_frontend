@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Maximize2, Minimize2, Play, RotateCcw, Route, Square, Send } from 'lucide-vue-next'
 import { RaButton, RaChip } from '@roboacademy/ui'
+import LoadingState from './LoadingState.vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { ArenaRenderer } from '../engine/renderer'
 import { initPhysics } from '../engine/physics'
@@ -523,7 +524,7 @@ defineExpose({ reset, stop })
 
       <section class="sim-player__robot" aria-label="Robot">
         <div ref="stage" class="sim-player__stage">
-          <div v-if="status === 'loading'" class="sim-player__state">Preparing the simulation…</div>
+          <div v-if="status === 'loading'" class="sim-player__state"><LoadingState label="Preparing the simulation…" /></div>
           <div v-else-if="status === 'error'" class="sim-player__state">{{ loadError }}</div>
         </div>
 

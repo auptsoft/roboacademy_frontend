@@ -8,6 +8,9 @@
 @source "./components/quiz";
 @source "../../sim/src/vue/lesson";
 @import "tw-animate-css";
+/* Maths (lessons, quizzes, tutor). The "swap" build shows text at once while the fonts load, which
+   matters on slow connections; the browser only fetches the font files a page's formulas use. */
+@import "katex/dist/katex-swap.min.css";
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/noto-sans";

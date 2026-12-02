@@ -5,9 +5,10 @@ import Input from '@/components/ui/input.vue'
 import Label from '@/components/ui/label.vue'
 import AssessmentQuestionRow from '@/components/AssessmentQuestionRow.vue'
 import { definitionErrors } from '@/components/questions/question-kinds'
-import { ASSESSMENT_TYPES, type AssessmentType, type QuestionBankItemSummary, type QuestionDisplay } from '@/api/assessment'
+import { ASSESSMENT_TYPES, type AssessmentType, type DrawRule, type QuestionBankItemSummary, type QuestionDisplay } from '@/api/assessment'
 import { newQuestionRow, type QuestionRow } from '@/components/questions/question-rows'
 import QuizLayoutFields from '@/components/questions/QuizLayoutFields.vue'
+import QuizRandomisationFields from '@/components/questions/QuizRandomisationFields.vue'
 
 export interface AssessmentFormState {
   type: AssessmentType
@@ -19,6 +20,9 @@ export interface AssessmentFormState {
   timeLimitMinutes: string
   questionDisplay: QuestionDisplay
   allowBackNavigation: boolean
+  shuffleQuestions: boolean
+  shuffleOptions: boolean
+  drawRules: DrawRule[]
   passMark: number
   prompt: string
   acceptedContentTypes: string
@@ -107,6 +111,13 @@ function removeQuestionRow(index: number) {
       <Button variant="outline" size="sm" type="button" class="self-start" @click="addQuestionRow">
         <Plus :size="14" /> Add Question
       </Button>
+      <QuizRandomisationFields
+        v-model:shuffle-questions="form.shuffleQuestions"
+        v-model:shuffle-options="form.shuffleOptions"
+        v-model:draw-rules="form.drawRules"
+        :rows="form.questions"
+        :question-bank="questionBank"
+      />
     </div>
   </template>
 

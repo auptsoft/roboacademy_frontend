@@ -112,8 +112,9 @@ function placeLabel(markerId: string, labelId: string) {
   response.value = labelId ? [...rest, { marker: markerId, label: labelId }] : rest
 }
 
-// Number: kept as typed; the server reads "0,5" as 0.5.
-if (props.kind === 'number' && typeof response.value !== 'string') response.value = ''
+// Number and expression: kept as typed; the server reads "0,5" as 0.5, "3/4" as 0.75, and
+// judges "(x+1)(x-1)" equal to "x^2-1".
+if ((props.kind === 'number' || props.kind === 'expression') && typeof response.value !== 'string') response.value = ''
 
 watch(() => props.definition, () => (selectedLeft.value = null))
 </script>
@@ -290,10 +291,28 @@ watch(() => props.definition, () => (selectedLeft.value = null))
         autocomplete="off"
         :disabled="disabled"
         :aria-label="number.unit ? `Your answer, in ${number.unit}` : 'Your answer'"
-        class="h-10 w-40 rounded-(--ra-md) border border-(--line-2) bg-(--bg-2) px-3 text-sm text-(--fg-1) outline-none focus:border-(--brand-blue)"
+        class="h-10 w-44 rounded-(--ra-md) border border-(--line-2) bg-(--bg-2) px-3 text-sm text-(--fg-1) outline-none focus:border-(--brand-blue)"
         @input="response = ($event.target as HTMLInputElement).value"
       >
       <span v-if="number.unit" class="text-sm text-(--fg-2)">{{ number.unit }}</span>
+    </div>
+
+    <!-- Algebra answer -->
+    <div v-else-if="kind === 'expression'">
+      <input
+        :value="response as string"
+        type="text"
+        inputmode="text"
+        autocomplete="off"
+        autocapitalize="off"
+        spellcheck="false"
+        :disabled="disabled"
+        aria-label="Your answer"
+        placeholder="e.g. 2x + 3"
+        class="h-10 w-full max-w-sm rounded-(--ra-md) border border-(--line-2) bg-(--bg-2) px-3 font-mono text-sm text-(--fg-1) outline-none focus:border-(--brand-blue)"
+        @input="response = ($event.target as HTMLInputElement).value"
+      >
+      <p class="mt-1.5 mb-0 text-xs text-(--fg-3)">Write powers with ^ (x^2), roots as sqrt(x), pairs like (3, -2).</p>
     </div>
   </div>
 </template>

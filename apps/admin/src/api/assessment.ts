@@ -1,5 +1,6 @@
 import { apiFetch, apiFetchPaged, type PageMeta } from '@/api/client'
 import type { GradedQuestion, QuizKind } from '@/components/questions/question-kinds'
+import type { BankItemInput } from '@/lib/question-import'
 
 // --- Question Bank ---
 
@@ -39,6 +40,48 @@ export function listQuestionBank(
   const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
   if (tag) params.set('tag', tag)
   return apiFetchPaged<QuestionBankItemSummary>(`/api/assessment/question-bank?${params}`)
+}
+
+export interface TopicReportRow {
+  topic: string
+  /** Question responses counted. */
+  answers: number
+  /** Distinct learners who answered a question on the topic. */
+  learners: number
+  /** Mean score on the topic's questions, 0 to 100. */
+  averagePercent: number
+  /** Distinct quiz questions carrying the tag. */
+  questionsInPool: number
+}
+
+/** How a course's learners did on each syllabus topic (weakest first), from quiz question tags. */
+export function getTopicReport(
+  courseId: string, options: { classId?: string; prefix?: string } = {},
+): Promise<{ courseId: string; prefix: string; learners: number; attempts: number; topics: TopicReportRow[] }> {
+  const params = new URLSearchParams({ courseId })
+  if (options.classId) params.set('classId', options.classId)
+  if (options.prefix) params.set('prefix', options.prefix)
+  return apiFetch(`/api/assessment/reports/topics?${params}`)
+}
+
+/** Fixes a quiz question's wording or tags without changing how it is graded. Works after attempts. */
+export function correctQuestionWording(
+  assessmentId: string, questionId: string,
+  request: { text?: string; options?: string[]; prompt?: string; explanation?: string; tags?: string[] },
+): Promise<{ id: string; text: string }> {
+  return apiFetch(`/api/assessment/assessments/${assessmentId}/questions/${questionId}/wording`, { method: 'PUT', body: JSON.stringify(request) })
+}
+
+export interface BulkImportResult {
+  total: number
+  created: number
+  /** `row` is the item's 1-based position in what was sent. Nothing is saved if there are any. */
+  errors: { row: number; field: string; message: string }[]
+}
+
+/** Adds many questions at once (up to 500, all or nothing). `dryRun` only checks them. */
+export function bulkCreateQuestionBankItems(items: BankItemInput[], dryRun = false): Promise<BulkImportResult> {
+  return apiFetch('/api/assessment/question-bank/bulk', { method: 'POST', body: JSON.stringify({ items, dryRun }) })
 }
 
 export function createQuestionBankItem(request: UpsertQuestionBankItemRequest): Promise<QuestionBankItemDetail> {
@@ -89,6 +132,14 @@ export interface QuestionInput {
   correctOptionIndex?: number
   kind?: QuizKind
   definition?: GradedQuestion
+  /** Inline questions: what draw rules match on, e.g. topic:math.alg.quadratic-equations. */
+  tags?: string[]
+}
+
+/** Draw this many of the quiz's questions that carry this tag, for each attempt. */
+export interface DrawRule {
+  tag: string
+  count: number
 }
 
 export interface CreateAssessmentRequest {
@@ -104,6 +155,11 @@ export interface CreateAssessmentRequest {
   questions?: QuestionInput[]
   questionDisplay?: QuestionDisplay
   allowBackNavigation?: boolean
+  /** Each attempt gets the questions, and multiple choice options, in its own order. */
+  shuffleQuestions?: boolean
+  shuffleOptions?: boolean
+  /** Each attempt draws these many questions per tag from the quiz's pool. Empty: every question. */
+  drawRules?: DrawRule[]
   // Written-only
   prompt?: string
   // FileSubmission-only
@@ -128,6 +184,7 @@ export interface AuthoredQuestion {
   bankItemId: string | null
   kind: QuizKind
   definition: GradedQuestion | null
+  tags: string[]
 }
 
 export interface AuthoredAssessment {
@@ -158,6 +215,9 @@ export interface AuthoredAssessment {
   attemptCount: number
   questionDisplay: QuestionDisplay
   allowBackNavigation: boolean
+  shuffleQuestions: boolean
+  shuffleOptions: boolean
+  drawRules: DrawRule[] | null
 }
 
 export type QuestionDisplay = 'AllOnOnePage' | 'OneAtATime'
@@ -213,6 +273,9 @@ export interface UpdateAssessmentContentRequest {
   // Quiz-only
   passMark?: number
   questions?: QuestionInput[]
+  shuffleQuestions?: boolean
+  shuffleOptions?: boolean
+  drawRules?: DrawRule[]
   // Written-only
   prompt?: string
   // FileSubmission-only

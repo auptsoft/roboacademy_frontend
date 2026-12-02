@@ -1,4 +1,12 @@
-import { clearSession, getAccessToken, getStoredTenantId } from '@/api/session'
+import {
+  clearSession,
+  getAccessToken,
+  getRefreshToken,
+  getStoredTenantId,
+  isAccessTokenExpiring,
+  setSession,
+} from '@/api/session'
+import { requestReauth } from '@/lib/reauth'
 import { getEnv } from '@/lib/runtime-env'
 import { describePlanError, isPlanErrorDetails, type PlanErrorDetails } from '@/lib/plan-errors'
 
@@ -77,31 +85,113 @@ function redirectToSubscriptionExpired(): void {
   }
 }
 
-function handleUnauthorized(): void {
+function signOut(message = 'Your session has expired.'): never {
   clearSession()
   window.location.href = '/login'
+  throw new ApiError(401, message)
+}
+
+// Trades the refresh token for a new access token. Concurrent callers share one request because
+// the server rotates refresh tokens: a second use of the old one would be rejected.
+// Resolves false when the refresh token is missing or no longer valid; rejects on network errors.
+let refreshInFlight: Promise<boolean> | null = null
+
+function refreshSession(): Promise<boolean> {
+  const refreshToken = getRefreshToken()
+  if (!refreshToken) return Promise.resolve(false)
+  const usedAccessToken = getAccessToken()
+  refreshInFlight ??= (async () => {
+    try {
+      const tokens = await postToken(
+        new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken, client_id: 'roboacademy-spa' }),
+      )
+      setSession({
+        accessToken: tokens.access_token,
+        refreshToken: tokens.refresh_token,
+        expiresAt: Date.now() + tokens.expires_in * 1000,
+      })
+      return true
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error
+      // Another tab may have rotated the token first; its new session is just as good.
+      return getAccessToken() !== usedAccessToken && !isAccessTokenExpiring()
+    } finally {
+      refreshInFlight = null
+    }
+  })()
+  return refreshInFlight
+}
+
+// Gets a usable session back: silent refresh first, then asks the user for their password in a
+// modal (see components/ReauthDialog.vue) so the current page, and any unsaved work, survives.
+// Resolves false when there's no session to recover or the user chose to sign out.
+async function recoverSession(): Promise<boolean> {
+  if (!getAccessToken() && !getRefreshToken()) return false
+  if (await refreshSession()) return true
+  try {
+    await requestReauth()
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Makes sure the stored access token is valid, refreshing or re-authenticating if it isn't. */
+export async function ensureSession(): Promise<boolean> {
+  if (!isAccessTokenExpiring()) return true
+  return recoverSession()
+}
+
+/**
+ * fetch against the API with tenant + auth headers. Refreshes an expiring token first and, on a
+ * 401, recovers the session and retries once. A caller that supplies its own Authorization header
+ * manages its own token: no refresh, retry or redirect.
+ */
+export async function authedFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const managed = new Headers(init.headers).has('Authorization')
+
+  const send = () => {
+    const headers = new Headers(init.headers)
+    if (!headers.has('X-Tenant-Id')) {
+      headers.set('X-Tenant-Id', getTenantId())
+    }
+    if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json')
+    }
+    if (!managed) {
+      const token = getAccessToken()
+      if (token) headers.set('Authorization', `Bearer ${token}`)
+    }
+    return fetch(`${API_BASE_URL}${path}`, { ...init, headers })
+  }
+
+  if (!managed && isAccessTokenExpiring()) {
+    let recovered = true
+    try {
+      recovered = await recoverSession()
+    } catch {
+      // Offline: let the request itself fail the usual way.
+    }
+    if (!recovered) signOut()
+  }
+
+  const sentToken = getAccessToken()
+  let response = await send()
+  if (response.status === 401 && !managed) {
+    // Someone else (another request or tab) may have already renewed the token we sent.
+    const recovered = getAccessToken() !== sentToken || (await recoverSession())
+    if (!recovered) signOut()
+    response = await send()
+    if (response.status === 401) signOut()
+  }
+  return response
 }
 
 async function apiFetchEnvelope<T>(path: string, init: RequestInit = {}): Promise<ApiEnvelope<T>> {
-  const headers = new Headers(init.headers)
-  if (!headers.has('X-Tenant-Id')) {
-    headers.set('X-Tenant-Id', getTenantId())
-  }
-  if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json')
-  }
-  if (!headers.has('Authorization')) {
-    const token = getAccessToken()
-    if (token) {
-      headers.set('Authorization', `Bearer ${token}`)
-    }
-  }
-
-  const response = await fetch(`${API_BASE_URL}${path}`, { ...init, headers })
+  const response = await authedFetch(path, init)
   const envelope = await parseEnvelope(response)
 
   if (response.status === 401) {
-    handleUnauthorized()
     throw new ApiError(401, envelope?.message ?? 'Your session has expired.')
   }
 
@@ -127,14 +217,6 @@ async function apiFetchEnvelope<T>(path: string, init: RequestInit = {}): Promis
 /** For calls that can't go through apiFetch (e.g. reading a streamed response). */
 export function apiUrl(path: string): string {
   return `${API_BASE_URL}${path}`
-}
-
-/** The headers apiFetch sends: tenant, JSON content type, and the access token. */
-export function apiHeaders(): Headers {
-  const headers = new Headers({ 'X-Tenant-Id': getTenantId(), 'Content-Type': 'application/json' })
-  const token = getAccessToken()
-  if (token) headers.set('Authorization', `Bearer ${token}`)
-  return headers
 }
 
 /** Turns a failed response's envelope into the same ApiError apiFetch throws. */
@@ -166,12 +248,12 @@ export interface TokenResponse {
   id_token?: string
 }
 
-export async function postToken(params: URLSearchParams): Promise<TokenResponse> {
+export async function postToken(params: URLSearchParams, tenantId = getTenantId()): Promise<TokenResponse> {
   const response = await fetch(`${API_BASE_URL}/api/identity/connect/token`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
-      'X-Tenant-Id': getTenantId(),
+      'X-Tenant-Id': tenantId,
     },
     body: params,
   })

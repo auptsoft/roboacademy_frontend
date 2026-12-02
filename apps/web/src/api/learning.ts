@@ -216,6 +216,14 @@ export interface CourseModuleDetail {
   description: string | null
   order: number
   lessons: CourseLessonDetail[]
+  /** When the module opens to learners (a term's start, a given week), or null. */
+  availableFrom?: string | null
+  /** Not open yet, or closed again: its lessons come without content. */
+  isLocked?: boolean
+  /** When it closes (ISO), or null if it never does. Dates are the ones that apply to this learner. */
+  availableUntil?: string | null
+  /** Why it is locked: 'NotYet' or 'Closed'. */
+  lockReason?: 'NotYet' | 'Closed' | null
 }
 
 export interface CourseDetail {

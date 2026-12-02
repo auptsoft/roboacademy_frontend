@@ -3,7 +3,7 @@
  * (GradedQuestions.Redact) and grades the responses itself. Multiple choice keeps its original
  * text/options shape; the other kinds arrive as one of these definitions.
  */
-export type QuizQuestionKind = 'choice' | 'order' | 'cloze' | 'match' | 'number' | 'parsons' | 'label-diagram'
+export type QuizQuestionKind = 'choice' | 'order' | 'cloze' | 'match' | 'number' | 'expression' | 'parsons' | 'label-diagram'
 
 export interface QuizOrder { prompt?: string; items: { id: string; text: string }[] }
 
@@ -20,6 +20,9 @@ export interface QuizMatch { prompt?: string; left: { id: string; text: string }
 
 export interface QuizNumber { prompt?: string; unit?: string }
 
+/** An algebra answer typed as an expression or an ordered pair. */
+export interface QuizExpression { prompt?: string }
+
 /** Code builder: the program's lines and the distractors, shuffled together. */
 export interface QuizParsons { prompt?: string; language: string; lines: { id: string; text: string }[] }
 
@@ -34,11 +37,11 @@ export interface QuizLabelDiagram {
   labels: { id: string; text: string }[]
 }
 
-export type QuizDefinition = QuizOrder | QuizCloze | QuizMatch | QuizNumber | QuizParsons | QuizLabelDiagram
+export type QuizDefinition = QuizOrder | QuizCloze | QuizMatch | QuizNumber | QuizExpression | QuizParsons | QuizLabelDiagram
 
 /** What each kind submits: an option index; item ids in order (order, and the code builder's
- * program); one string per blank; the pairs made; a number (as typed, so "0,5" reaches the
- * server's parser); the label placed at each marker. */
+ * program); one string per blank; the pairs made; a number or an expression (as typed, so "0,5", "3/4" and "2x+3" reach
+ * the server's reader); the label placed at each marker. */
 export type QuizResponse = number | string[] | { left: string; right: string }[] | { marker: string; label: string }[] | string | null
 
 export function clozeBlankCount(definition: QuizCloze): number {
@@ -54,7 +57,8 @@ export function isQuizResponseComplete(kind: QuizQuestionKind, definition: QuizD
     case 'cloze': return Array.isArray(response) && response.length === clozeBlankCount(definition as QuizCloze)
       && (response as string[]).every(v => typeof v === 'string' && v.trim().length > 0)
     case 'match': return Array.isArray(response) && response.length === (definition as QuizMatch).left.length
-    case 'number': return typeof response === 'string' && response.trim().length > 0
+    case 'number':
+    case 'expression': return typeof response === 'string' && response.trim().length > 0
     case 'parsons': return Array.isArray(response) && response.length > 0
     case 'label-diagram': return Array.isArray(response) && response.length === (definition as QuizLabelDiagram).markers.length
   }

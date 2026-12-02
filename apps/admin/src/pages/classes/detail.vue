@@ -38,9 +38,10 @@ import { visibilityLabel } from '@/api/learning'
 import { hasTenantFeature } from '@/branding'
 import ClassAchievements from '@/components/gamification/ClassAchievements.vue'
 import ClassCommunitySettings from '@/components/community/ClassCommunitySettings.vue'
+import ClassScheduleTab from '@/components/release/ClassScheduleTab.vue'
 import { searchCourses, searchPaths, searchUsers, dueDateToIso, isoToDueDate } from '@/lib/pickers'
 
-type Tab = 'roster' | 'courses' | 'paths' | 'progress' | 'achievements' | 'community'
+type Tab = 'roster' | 'courses' | 'paths' | 'schedule' | 'progress' | 'achievements' | 'community'
 
 const route = useRoute()
 const router = useRouter()
@@ -51,9 +52,12 @@ const loading = ref(true)
 const notFound = ref(false)
 // Teachers and teaching assistants on this class see it read-only; class managers can change it.
 const canManage = hasPermission('identity:classes:manage')
+// Release dates are for school admins and the class's teachers (not teaching assistants).
+const canSeeSchedule = ['learning:courses:author', 'learning:courses:manage-visibility', 'learning:enrolments:manage'].some(hasPermission)
 
 const tab = ref<Tab>(
-  (['roster', 'courses', 'paths', 'progress', 'achievements'] as const).find((t) => t === route.query.tab) ?? 'roster',
+  (['roster', 'courses', 'paths', 'schedule', 'progress', 'achievements'] as const)
+    .find((t) => t === route.query.tab && (t !== 'schedule' || canSeeSchedule)) ?? 'roster',
 )
 
 watch(tab, (value) => router.replace({ query: { ...route.query, tab: value } }))
@@ -299,6 +303,7 @@ const TABS = computed<{ id: Tab; label: string }[]>(() => [
   { id: 'roster', label: 'Roster' },
   { id: 'courses', label: 'Courses' },
   { id: 'paths', label: 'Learning Paths' },
+  ...(canSeeSchedule ? [{ id: 'schedule' as const, label: 'Schedule' }] : []),
   { id: 'progress', label: 'Progress' },
   // Staff who can give awards see their students' achievements, on plans with gamification.
   ...(hasTenantFeature('gamification') && hasPermission('gamification:badges:award')
@@ -507,6 +512,13 @@ function tabCount(id: Tab): number | null {
           </div>
         </div>
       </RaCard>
+
+      <ClassScheduleTab
+        v-else-if="tab === 'schedule'"
+        :class-id="classId"
+        :courses="detail.courses"
+        :paths="detail.paths"
+      />
 
       <ClassAchievements v-else-if="tab === 'achievements'" :class-id="classId" />
 

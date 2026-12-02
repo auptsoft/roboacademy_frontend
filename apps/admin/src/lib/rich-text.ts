@@ -1,8 +1,2 @@
-import { marked } from 'marked'
-import DOMPurify from 'dompurify'
-
-// Markdown we ship or staff author (help guides), sanitised before it's rendered via v-html.
-export function renderRichText(source: string | null | undefined): string {
-  if (!source) return ''
-  return DOMPurify.sanitize(marked.parse(source, { async: false }))
-}
+// The shared renderer (Markdown/HTML plus `$…$` maths, sanitised). Kept here so existing imports work.
+export { renderRichText } from '@roboacademy/ui'

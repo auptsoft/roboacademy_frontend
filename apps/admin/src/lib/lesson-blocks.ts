@@ -1,4 +1,4 @@
-import { AppWindow, Blocks, Box, Calculator, CircleHelp, Code, Eye, FileDown, Film, Image, Images, ListOrdered, MapPin, Music, Shuffle, SquareTerminal, TextCursorInput, Type } from 'lucide-vue-next'
+import { AppWindow, Blocks, Box, Calculator, CircleHelp, Code, Eye, FileDown, Film, Image, Images, ListOrdered, MapPin, Music, Shuffle, Sigma, SquareTerminal, TrendingUp, TextCursorInput, Type } from 'lucide-vue-next'
 import type { LessonBlock } from '@roboacademy/ui'
 
 export type BlockType = LessonBlock['type']
@@ -12,7 +12,9 @@ export const BLOCK_TYPES: { type: BlockType; label: string; description: string;
   { type: 'label-diagram', label: 'Label the diagram', description: 'Learners name the marked parts of an image.', icon: MapPin, group: 'Questions' },
   { type: 'cloze', label: 'Fill in the blanks', description: 'Text or code with gaps: word bank or typed.', icon: TextCursorInput, group: 'Questions' },
   { type: 'match', label: 'Match the pairs', description: 'Learners pair up items from two columns.', icon: Shuffle, group: 'Questions' },
-  { type: 'number', label: 'Number answer', description: 'A calculation, right within a margin.', icon: Calculator, group: 'Questions' },
+  { type: 'number', label: 'Number answer', description: 'A calculation, right within a margin. Fractions, surds and standard form accepted.', icon: Calculator, group: 'Questions' },
+  { type: 'plot', label: 'Plot a graph', description: 'Learners plot points on a grid.', icon: TrendingUp, group: 'Questions' },
+  { type: 'expression', label: 'Algebra answer', description: 'An expression or ordered pair. Any equal form is right.', icon: Sigma, group: 'Questions' },
   { type: 'parsons', label: 'Code builder', description: 'Learners assemble a program from its lines.', icon: Blocks, group: 'Questions' },
   { type: 'program', label: 'Coding task', description: 'Learners write code that prints the right output.', icon: SquareTerminal, group: 'Questions' },
   { type: 'image', label: 'Image', description: 'A diagram or photo, with a description.', icon: Image, group: 'Media' },
@@ -20,7 +22,7 @@ export const BLOCK_TYPES: { type: BlockType; label: string; description: string;
   { type: 'video', label: 'Video', description: 'A short demo, with an optional transcript.', icon: Film, group: 'Media' },
   { type: 'audio', label: 'Audio', description: 'A narrated explanation, with a transcript.', icon: Music, group: 'Media' },
   { type: 'file', label: 'Download', description: 'A datasheet, starter code or worksheet.', icon: FileDown, group: 'Media' },
-  { type: 'embed', label: 'Embedded activity', description: 'Wokwi, Tinkercad, YouTube or H5P.', icon: AppWindow, group: 'Media' },
+  { type: 'embed', label: 'Embedded activity', description: 'YouTube, PhET, GeoGebra, Desmos, Wokwi, Tinkercad or H5P.', icon: AppWindow, group: 'Media' },
   { type: 'model3d', label: '3D model', description: 'A model learners can turn and zoom (.glb).', icon: Box, group: 'Media' },
 ]
 
@@ -72,6 +74,10 @@ export function newBlock(type: BlockType): LessonBlock {
       return { id, type, prompt: '', pairs: [{ id: newId(), left: '', right: '' }, { id: newId(), left: '', right: '' }] }
     case 'number':
       return { id, type, prompt: '', answer: 0 }
+    case 'expression':
+      return { id, type, prompt: '', answer: '' }
+    case 'plot':
+      return { id, type, prompt: '', xMin: 0, xMax: 10, yMin: 0, yMax: 10, step: 1, points: [{ x: 1, y: 1 }] }
     case 'parsons':
       return { id, type, prompt: '', language: 'cpp', lines: [] }
     case 'label-diagram':
