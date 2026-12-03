@@ -18,7 +18,12 @@ type NewEntry = OutboxEntry extends infer E ? E extends OutboxEntry ? Omit<E, 'i
 export async function enqueue(entry: NewEntry): Promise<boolean> {
   const userId = getCurrentUser()?.userId
   if (!userId) return false
-  await outboxAdd({ ...entry, userId, queuedAt: Date.now() } as OutboxEntry)
+  const queued = { ...entry, userId, queuedAt: Date.now() } as OutboxEntry
+  if (!(await outboxAdd(queued))) {
+    // The device store isn't usable (blocked storage, private mode): send it straight away
+    // rather than lose it.
+    return (await send(queued)) !== 'retry'
+  }
   return flushOutbox()
 }
 
