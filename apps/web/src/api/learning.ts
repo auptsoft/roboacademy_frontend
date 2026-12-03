@@ -302,6 +302,9 @@ export interface CourseResumePoint {
   courseCompleted: boolean
   completedAssessments: number
   totalAssessments: number
+  /** Every completed lesson (nextLessonId is only the first one not completed). Missing from a
+   * copy cached on the device before the field existed. */
+  completedLessonIds?: string[]
 }
 
 export function getCourseResumePoint(courseId: string): Promise<CourseResumePoint> {

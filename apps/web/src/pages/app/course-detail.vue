@@ -136,6 +136,9 @@ async function load() {
       ]),
     )
     assessmentsByModule.value = new Map(assessmentEntries)
+    // Arriving with a required assessment next: start there, not on a lesson it holds back.
+    const start = nextOpenItem(-1)
+    if (!selectedItem.value && start?.kind === 'assessment') openItem(start)
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) {
       status.value = 'not-found'
@@ -179,15 +182,54 @@ const flatLessons = computed<FlatLesson[]>(() => {
 
 type LessonState = 'done' | 'active' | 'locked'
 
+/** Lessons the learner has completed. A resume point cached before the list existed only has
+ * nextLessonId: then it's every lesson before that one. */
+const completedLessonIds = computed(() => {
+  const r = resume.value
+  if (!r) return new Set<string>()
+  if (r.completedLessonIds) return new Set(r.completedLessonIds)
+  const ids = flatLessons.value.map(f => f.lesson.id)
+  const next = r.nextLessonId ? ids.indexOf(r.nextLessonId) : -1
+  return new Set(next === -1 ? ids : ids.slice(0, next))
+})
+
+/** A lesson completed, or an assessment passed or handed in for grading. */
+function itemDone(item: ModuleItem) {
+  return item.kind === 'lesson' ? completedLessonIds.value.has(item.lesson.id) : item.assessment.cleared
+}
+
+// Lessons and assessments open in curriculum order: the first required one not yet done holds
+// back everything after it (the server refuses to skip it too). Optional ones hold nothing back.
+const gateIndex = computed(() => orderedItems.value.findIndex(item =>
+  (item.kind === 'lesson' ? item.lesson.isRequired : item.assessment.isRequired) && !itemDone(item)))
+
+function indexOfItem(kind: ModuleItem['kind'], id: string) {
+  return orderedItems.value.findIndex(item => item.kind === kind && itemId(item) === id)
+}
+
+function lockedAt(index: number) {
+  return gateIndex.value >= 0 && index > gateIndex.value
+}
+
 function lessonState(lessonId: string): LessonState {
   if (!resume.value) return 'locked'
-  if (resume.value.courseCompleted) return 'done'
-  if (lessonId === resume.value.nextLessonId) return 'active'
-  const flatIds = flatLessons.value.map(f => f.lesson.id)
-  const nextIndex = resume.value.nextLessonId ? flatIds.indexOf(resume.value.nextLessonId) : -1
-  const thisIndex = flatIds.indexOf(lessonId)
-  if (nextIndex === -1) return 'done'
-  return thisIndex < nextIndex ? 'done' : 'locked'
+  if (resume.value.courseCompleted || completedLessonIds.value.has(lessonId)) return 'done'
+  return lockedAt(indexOfItem('lesson', lessonId)) ? 'locked' : 'active'
+}
+
+function assessmentLocked(assessmentId: string) {
+  return lockedAt(indexOfItem('assessment', assessmentId))
+}
+
+/** The first item after `fromIndex` the learner still has to do and can open, if any. */
+function nextOpenItem(fromIndex: number): ModuleItem | null {
+  return orderedItems.value.find((item, index) => index > fromIndex && !itemDone(item) && !lockedAt(index)) ?? null
+}
+
+function openItem(item: ModuleItem | null) {
+  if (!item) selectedItem.value = null
+  else if (item.kind === 'lesson') selectedItem.value = { kind: 'lesson', id: item.lesson.id }
+  else selectAssessment(item.assessment.id)
 }
 
 // Save a module's files on this device before going offline (the course and its lessons are kept as they're opened).
@@ -371,9 +413,8 @@ function itemTitle(item: ModuleItem) {
     : item.assessment.title
 }
 
-/** Lessons unlock in order; assessments are open from the start, as in the sidebar. */
 function itemLocked(item: ModuleItem) {
-  return item.kind === 'lesson' && lessonState(item.lesson.id) === 'locked'
+  return item.kind === 'lesson' ? lessonState(item.lesson.id) === 'locked' : assessmentLocked(item.assessment.id)
 }
 
 function goToItem(item: ModuleItem) {
@@ -401,7 +442,8 @@ async function markComplete() {
     if (interactiveContent.value && !(await flushAnswers())) throw new TypeError('offline')
     await recordLessonProgress(courseId, [lesson.lesson.id])
     resume.value = await getCourseResumePoint(courseId)
-    selectedItem.value = resume.value.nextLessonId ? { kind: 'lesson', id: resume.value.nextLessonId } : null
+    // On to what comes next in the course - a required quiz here, rather than past it.
+    openItem(nextOpenItem(indexOfItem('lesson', lesson.lesson.id)))
     completeState.value = 'idle'
   } catch (err) {
     if (err instanceof ApiError) {
@@ -419,14 +461,14 @@ async function markComplete() {
 /** The resume point as the server will have it once a queued completion arrives. */
 function advanceLocally(completed: CourseLessonDetail) {
   if (!resume.value) return
-  const index = flatLessons.value.findIndex(f => f.lesson.id === completed.id)
-  const next = flatLessons.value[index + 1]?.lesson ?? null
+  const done = new Set([...completedLessonIds.value, completed.id])
   resume.value = {
     ...resume.value,
-    nextLessonId: next?.id ?? null,
+    nextLessonId: flatLessons.value.find(f => !done.has(f.lesson.id))?.lesson.id ?? null,
+    completedLessonIds: [...done],
     completedLessons: resume.value.completedLessons + (completed.isRequired ? 1 : 0),
   }
-  selectedItem.value = next ? { kind: 'lesson', id: next.id } : null
+  openItem(nextOpenItem(indexOfItem('lesson', completed.id)))
 }
 
 // ── Simulation lessons ───────────────────────────────────────────────────────
@@ -742,7 +784,18 @@ async function loadAssessmentDetail(assessmentId: string) {
   }
 }
 
+/** Reloads a module's assessments, so a pass or hand-in unlocks what comes after it. */
+async function refreshModuleAssessments(moduleId: string) {
+  try {
+    const list = await listModuleAssessments(moduleId)
+    assessmentsByModule.value = new Map(assessmentsByModule.value).set(moduleId, list)
+  } catch {
+    // The next load catches up.
+  }
+}
+
 function selectAssessment(assessmentId: string) {
+  if (assessmentLocked(assessmentId)) return
   selectedItem.value = { kind: 'assessment', id: assessmentId }
   loadAssessmentDetail(assessmentId)
 }
@@ -853,6 +906,7 @@ async function submitCurrentAttempt(options: { timeUp?: boolean } = {}) {
     attemptDraft.stop()
     await refreshMyAttempts(assessmentId)
     submitState.value = 'idle'
+    void refreshModuleAssessments(summary.moduleId)
 
     const graded = currentAttempt.value
     if (graded?.id === attemptId && graded.status === 'Graded' && graded.passed) {
@@ -999,12 +1053,16 @@ watch(() => route.params.id, load, { immediate: true })
             <div
               v-else
               v-show="expandedModuleIds.has(mod.id)"
-              class="py-3 px-3.5 rounded-(--ra-md) border-l-2 border-transparent cursor-pointer transition-colors duration-(--dur-1) ease-(--ease-out) hover:bg-(--bg-3)"
-              :class="selectedItem?.kind === 'assessment' && selectedItem.id === item.assessment.id && 'bg-[rgba(59,130,246,0.08)] border-l-(--brand-blue)'"
+              class="py-3 px-3.5 rounded-(--ra-md) border-l-2 border-transparent transition-colors duration-(--dur-1) ease-(--ease-out)"
+              :class="[
+                assessmentLocked(item.assessment.id) ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-(--bg-3)',
+                selectedItem?.kind === 'assessment' && selectedItem.id === item.assessment.id && 'bg-[rgba(59,130,246,0.08)] border-l-(--brand-blue)',
+              ]"
               @click="selectAssessment(item.assessment.id)"
             >
               <div class="flex items-center gap-2.5">
                 <CheckCircle2 v-if="item.assessment.passed" :size="16" class="text-(--success) shrink-0" />
+                <Lock v-else-if="assessmentLocked(item.assessment.id)" :size="16" class="text-(--fg-4) shrink-0" />
                 <component :is="assessmentTypeIcon[item.assessment.type]" v-else :size="16" class="text-(--fg-4) shrink-0" />
                 <span
                   class="text-[13px] font-medium"
