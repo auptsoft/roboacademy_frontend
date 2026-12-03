@@ -65,8 +65,10 @@ async function run<T>(store: string, mode: IDBTransactionMode, action: (s: IDBOb
 
 // ── outbox ────────────────────────────────────────────────────────────────
 
-export async function outboxAdd(entry: OutboxEntry): Promise<void> {
-  await run('outbox', 'readwrite', s => s.add(entry))
+/** True when the entry was stored. Through JSON: reactive proxies can't be structured-cloned. */
+export async function outboxAdd(entry: OutboxEntry): Promise<boolean> {
+  const id = await run('outbox', 'readwrite', s => s.add(JSON.parse(JSON.stringify(entry))))
+  return id !== undefined
 }
 
 /** This user's queued entries, oldest first. */
