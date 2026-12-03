@@ -11,6 +11,8 @@ export interface AssessmentSummary {
   type: 'Quiz' | 'Written' | 'FileSubmission'
   questionCount: number
   passed: boolean
+  /** The learner may move on past it: passed, or handed in for a teacher to grade. */
+  cleared: boolean
 }
 
 export function listModuleAssessments(moduleId: string): Promise<AssessmentSummary[]> {
