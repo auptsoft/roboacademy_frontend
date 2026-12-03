@@ -28,7 +28,7 @@ function check() {
   tries.value = [...tries.value, typed]
   if (expressionsEquivalent(props.block.answer, typed)) {
     message.value = ''
-    emit('resolved', { correct: true, attempts: tries.value.length, answer: { values: tries.value } })
+    emit('resolved', { correct: true, attempts: tries.value.length, answer: { values: [...tries.value] } })
   } else {
     message.value = 'Not quite. Check your working and try again.'
   }
@@ -36,7 +36,7 @@ function check() {
 
 function showAnswer() {
   message.value = ''
-  emit('resolved', { correct: false, attempts: tries.value.length, answer: { values: tries.value } })
+  emit('resolved', { correct: false, attempts: tries.value.length, answer: { values: [...tries.value] } })
 }
 </script>
 

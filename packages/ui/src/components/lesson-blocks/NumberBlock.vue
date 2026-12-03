@@ -32,7 +32,7 @@ function check() {
   const slack = (props.block.tolerance ?? 0) + 1e-9 * Math.max(1, Math.abs(props.block.answer))
   if (Math.abs(value - props.block.answer) <= slack) {
     message.value = ''
-    emit('resolved', { correct: true, attempts: tries.value.length, answer: { values: tries.value } })
+    emit('resolved', { correct: true, attempts: tries.value.length, answer: { values: [...tries.value] } })
   } else {
     message.value = 'Not quite. Check your working and try again.'
   }
@@ -40,7 +40,7 @@ function check() {
 
 function showAnswer() {
   message.value = ''
-  emit('resolved', { correct: false, attempts: tries.value.length, answer: { values: tries.value } })
+  emit('resolved', { correct: false, attempts: tries.value.length, answer: { values: [...tries.value] } })
 }
 </script>
 
