@@ -27,7 +27,7 @@ import QuizForm from '@/components/assessment/QuizForm.vue'
 import { useLessonAssets } from '@/composables/useLessonAssets'
 // Tiny: each player inside loads only when a lesson has that block.
 import { lessonBlockRenderers } from '@roboacademy/sim/lesson'
-import { enqueue, pendingSyncCount } from '@/lib/offline-sync'
+import { enqueue, pendingSyncCount, rejectedCompletions } from '@/lib/offline-sync'
 import { kvGet, kvSet, outboxList } from '@/lib/offline-store'
 import { getCurrentUser } from '@/store/auth'
 import { renderRichText } from '@/lib/rich-text'
@@ -377,6 +377,20 @@ async function refreshResume() {
 watch(pendingSyncCount, (left, before) => {
   if (left < before) void refreshResume()
 })
+
+/** Completions made on this device that the server refused when they synced, in this course. */
+const courseRejections = computed(() => rejectedCompletions.value
+  .filter(r => r.courseId === course.value?.id)
+  .map(r => ({ ...r, title: flatLessons.value.find(f => f.lesson.id === r.lessonId)?.lesson.title ?? 'A lesson' })))
+
+// The lesson was shown as done while its completion waited: show the server's view again.
+watch(() => courseRejections.value.length, (count, before) => {
+  if (count > before) void refreshResume()
+})
+
+function dismissRejection(lessonId: string) {
+  rejectedCompletions.value = rejectedCompletions.value.filter(r => r.courseId !== course.value?.id || r.lessonId !== lessonId)
+}
 
 // Assessment passes the learner has already been celebrated for, so a teacher-graded pass is
 // celebrated once, the first time they open it. Per browser, which is enough for a one-off moment.
@@ -1150,6 +1164,16 @@ watch(() => route.params.id, load, { immediate: true })
         <template v-if="pendingSyncCount > 0">
           {{ pendingSyncCount === 1 ? '1 change is' : `${pendingSyncCount} changes are` }} saved on this device and will sync when you're back online.
         </template>
+      </p>
+      <p
+        v-for="rejection in courseRejections"
+        :key="rejection.lessonId"
+        class="mt-0 mb-4 flex items-center gap-2 rounded-(--ra-md) border border-(--line-2) bg-(--danger-soft) px-3.5 py-2.5 text-[13px] text-(--fg-1)"
+        role="alert"
+      >
+        <AlertTriangle :size="14" class="shrink-0 text-(--danger)" />
+        <span class="flex-1">"{{ rejection.title }}" couldn't be marked complete: {{ rejection.message }}</span>
+        <button class="shrink-0 bg-transparent border-0 p-0 cursor-pointer text-(--fg-3) hover:text-(--fg-1)" @click="dismissRejection(rejection.lessonId)">Dismiss</button>
       </p>
       <div class="flex items-center gap-2 text-[13px] text-(--fg-3) mb-3.5">
         <button class="bg-transparent border-0 p-0 cursor-pointer text-(--fg-3) hover:text-(--fg-1)" @click="router.push('/app/courses')">Courses</button>
