@@ -28,7 +28,7 @@ import { useLessonAssets } from '@/composables/useLessonAssets'
 // Tiny: each player inside loads only when a lesson has that block.
 import { lessonBlockRenderers } from '@roboacademy/sim/lesson'
 import { enqueue, pendingSyncCount } from '@/lib/offline-sync'
-import { kvGet, kvSet } from '@/lib/offline-store'
+import { kvGet, kvSet, outboxList } from '@/lib/offline-store'
 import { getCurrentUser } from '@/store/auth'
 import { renderRichText } from '@/lib/rich-text'
 import {
@@ -99,18 +99,58 @@ const offlineCopy = ref(false)
 
 async function loadCourseAndProgress(courseId: string): Promise<[CourseDetail, CourseResumePoint]> {
   const userId = getCurrentUser()?.userId
+  const queued = await queuedCompletions(courseId)
   try {
     const result = await Promise.all([getCourse(courseId), getCourseResumePoint(courseId)])
     offlineCopy.value = false
     if (userId) void kvSet(userId, `course:${courseId}`, result)
-    return result
+    return [result[0], withCompletions(result[1], result[0], queued)]
   } catch (err) {
     const cached = !(err instanceof ApiError) && userId
       ? await kvGet<[CourseDetail, CourseResumePoint]>(userId, `course:${courseId}`)
       : undefined
     if (!cached) throw err
     offlineCopy.value = true
-    return cached
+    return [cached[0], withCompletions(cached[1], cached[0], queued)]
+  }
+}
+
+/** The server's progress, with completions still queued on this device counted as done. */
+async function fetchResume(c: CourseDetail): Promise<CourseResumePoint> {
+  const queued = await queuedCompletions(c.id)
+  return withCompletions(await getCourseResumePoint(c.id), c, queued)
+}
+
+/** Lessons completed on this device that haven't reached the server yet (lib/offline-sync). Read
+ * before the server's progress, so a completion sent in between shows up in one or the other. */
+async function queuedCompletions(courseId: string): Promise<string[]> {
+  const userId = getCurrentUser()?.userId
+  if (!userId) return []
+  return (await outboxList(userId))
+    .filter(e => e.kind === 'progress' && e.courseId === courseId)
+    .map(e => e.lessonId)
+}
+
+/** Lessons a resume point has as completed. A resume point cached before the list existed only
+ * has nextLessonId: then it's every lesson before that one. */
+function completedIn(r: CourseResumePoint, lessonIds: string[]): Set<string> {
+  if (r.completedLessonIds) return new Set(r.completedLessonIds)
+  const next = r.nextLessonId ? lessonIds.indexOf(r.nextLessonId) : -1
+  return new Set(next === -1 ? lessonIds : lessonIds.slice(0, next))
+}
+
+/** The resume point as the server will have it once these completions arrive. */
+function withCompletions(r: CourseResumePoint, c: CourseDetail, lessonIds: string[]): CourseResumePoint {
+  const lessons = c.modules.flatMap(m => m.lessons)
+  const done = completedIn(r, lessons.map(l => l.id))
+  const added = lessons.filter(l => lessonIds.includes(l.id) && !done.has(l.id))
+  if (!added.length) return r
+  for (const lesson of added) done.add(lesson.id)
+  return {
+    ...r,
+    nextLessonId: lessons.find(l => !done.has(l.id))?.id ?? null,
+    completedLessonIds: [...done],
+    completedLessons: r.completedLessons + added.length,
   }
 }
 
@@ -182,16 +222,9 @@ const flatLessons = computed<FlatLesson[]>(() => {
 
 type LessonState = 'done' | 'active' | 'locked'
 
-/** Lessons the learner has completed. A resume point cached before the list existed only has
- * nextLessonId: then it's every lesson before that one. */
-const completedLessonIds = computed(() => {
-  const r = resume.value
-  if (!r) return new Set<string>()
-  if (r.completedLessonIds) return new Set(r.completedLessonIds)
-  const ids = flatLessons.value.map(f => f.lesson.id)
-  const next = r.nextLessonId ? ids.indexOf(r.nextLessonId) : -1
-  return new Set(next === -1 ? ids : ids.slice(0, next))
-})
+/** Lessons the learner has completed. */
+const completedLessonIds = computed(() =>
+  resume.value ? completedIn(resume.value, flatLessons.value.map(f => f.lesson.id)) : new Set<string>())
 
 /** A lesson completed, or an assessment passed or handed in for grading. */
 function itemDone(item: ModuleItem) {
@@ -334,11 +367,16 @@ watch(resume, (next, prev) => {
 async function refreshResume() {
   if (!course.value) return
   try {
-    resume.value = await getCourseResumePoint(course.value.id)
+    resume.value = await fetchResume(course.value)
   } catch {
     // Progress catches up on the next load; a failed refresh isn't worth an error here.
   }
 }
+
+// Queued answers and completions reaching the server can change what it has: catch up with it.
+watch(pendingSyncCount, (left, before) => {
+  if (left < before) void refreshResume()
+})
 
 // Assessment passes the learner has already been celebrated for, so a teacher-graded pass is
 // celebrated once, the first time they open it. Per browser, which is enough for a one-off moment.
@@ -433,7 +471,8 @@ watch(() => currentItem.value && `${currentItem.value.kind}:${currentItem.value.
 
 async function markComplete() {
   if (!course.value || !selectedFlat.value) return
-  const courseId = course.value.id
+  const current = course.value
+  const courseId = current.id
   const lesson = selectedFlat.value
   completeState.value = 'saving'
   completeError.value = ''
@@ -441,7 +480,7 @@ async function markComplete() {
     // Answers first: the server won't complete an Interactive lesson without them.
     if (interactiveContent.value && !(await flushAnswers())) throw new TypeError('offline')
     await recordLessonProgress(courseId, [lesson.lesson.id])
-    resume.value = await getCourseResumePoint(courseId)
+    resume.value = await fetchResume(current)
     // On to what comes next in the course - a required quiz here, rather than past it.
     openItem(nextOpenItem(indexOfItem('lesson', lesson.lesson.id)))
     completeState.value = 'idle'
@@ -460,14 +499,8 @@ async function markComplete() {
 
 /** The resume point as the server will have it once a queued completion arrives. */
 function advanceLocally(completed: CourseLessonDetail) {
-  if (!resume.value) return
-  const done = new Set([...completedLessonIds.value, completed.id])
-  resume.value = {
-    ...resume.value,
-    nextLessonId: flatLessons.value.find(f => !done.has(f.lesson.id))?.lesson.id ?? null,
-    completedLessonIds: [...done],
-    completedLessons: resume.value.completedLessons + (completed.isRequired ? 1 : 0),
-  }
+  if (!resume.value || !course.value) return
+  resume.value = withCompletions(resume.value, course.value, [completed.id])
   openItem(nextOpenItem(indexOfItem('lesson', completed.id)))
 }
 
@@ -566,11 +599,11 @@ async function onSimulationGraded(result: { score: number; passed: boolean }) {
     title: firstPass ? 'Simulation passed!' : 'Passed again!',
     subtitle: `You scored ${result.score}%.`,
   })
-  const courseId = course.value.id
+  const graded = course.value
   for (const delay of [800, 2000, 4000]) {
     await new Promise((resolve) => setTimeout(resolve, delay))
     try {
-      resume.value = await getCourseResumePoint(courseId)
+      resume.value = await fetchResume(graded)
     } catch {
       // Keep trying: a transient read failure is not a grading failure.
     }
