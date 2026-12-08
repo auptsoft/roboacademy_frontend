@@ -48,7 +48,18 @@ export function useLessonAnswers() {
     if (token === loadToken) restored.value = answers
   }
 
-  async function record(courseId: string, lessonId: string, blockId: string, result: BlockResult) {
+  /** Answers still on their way into the outbox, which flush waits for. */
+  const recording = new Set<Promise<void>>()
+
+  function record(courseId: string, lessonId: string, blockId: string, result: BlockResult): Promise<void> {
+    const pending = save(courseId, lessonId, blockId, result)
+    recording.add(pending)
+    const done = () => recording.delete(pending)
+    pending.then(done, done)
+    return pending
+  }
+
+  async function save(courseId: string, lessonId: string, blockId: string, result: BlockResult) {
     const userId = getCurrentUser()?.userId
     if (userId) {
       const cached = (await kvGet<Answers>(userId, cacheKey(lessonId))) ?? {}
@@ -68,8 +79,10 @@ export function useLessonAnswers() {
     })
   }
 
-  /** Tries to send everything queued. True when nothing is left waiting. */
-  function flush(): Promise<boolean> {
+  /** Tries to send everything queued, including answers given a moment ago. True when nothing is
+   * left waiting. */
+  async function flush(): Promise<boolean> {
+    await Promise.allSettled(recording)
     return flushOutbox()
   }
 

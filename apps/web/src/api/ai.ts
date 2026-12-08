@@ -1,4 +1,4 @@
-import { ApiError, apiFetch, apiHeaders, apiUrl, planErrorCodeOf } from '@/api/client'
+import { ApiError, apiFetch, apiUrl, authedFetch, planErrorCodeOf } from '@/api/client'
 
 export type AIFeature = 'FeedbackDrafts' | 'Authoring' | 'Tutor' | 'Assistant' | 'SimHints'
 
@@ -141,9 +141,8 @@ type EventHandlers = Record<string, (payload: any) => void>
 async function streamChat(
   path: string, body: unknown, handlers: EventHandlers, unavailable: string, signal: AbortSignal,
 ): Promise<void> {
-  const response = await fetch(apiUrl(path), {
+  const response = await authedFetch(apiUrl(path), {
     method: 'POST',
-    headers: apiHeaders(),
     body: JSON.stringify(body),
     signal,
   })

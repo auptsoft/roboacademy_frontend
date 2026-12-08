@@ -1,6 +1,6 @@
 import { HttpTransportType, HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { ref } from 'vue'
-import { getTenantId } from '@/api/client'
+import { freshAccessToken, getTenantId } from '@/api/client'
 import { getUnread } from '@/api/community-chat'
 import { getAccessToken } from '@/api/session'
 import { getEnv } from '@/lib/runtime-env'
@@ -31,7 +31,7 @@ async function start() {
   const url = `${getEnv('VITE_API_BASE_URL')}/api/community/hub?tenant=${encodeURIComponent(getTenantId())}`
   const hub = new HubConnectionBuilder()
     .withUrl(url, {
-      accessTokenFactory: () => getAccessToken() ?? '',
+      accessTokenFactory: async () => (await freshAccessToken()) ?? '',
       headers: { 'X-Tenant-Id': getTenantId() },
       withCredentials: false,
       transport: HttpTransportType.WebSockets | HttpTransportType.LongPolling,

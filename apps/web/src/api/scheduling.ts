@@ -1,5 +1,4 @@
-import { ApiError, apiFetch, apiFetchPaged, getTenantId, type PageMeta } from '@/api/client'
-import { getAccessToken } from '@/api/session'
+import { ApiError, apiFetch, apiFetchPaged, authedFetch, type PageMeta } from '@/api/client'
 import { getEnv } from '@/lib/runtime-env'
 
 export type EventType = 'Workshop' | 'Competition' | 'OpenDay' | 'Exam' | 'Webinar' | 'Other'
@@ -90,9 +89,7 @@ export async function rotateCalendarFeedUrl(): Promise<string> {
 /** Downloads the event as an .ics file. A plain link can't carry the bearer token, so this
  * fetches the file and hands the browser a blob URL. */
 export async function downloadEventIcs(id: string, title: string): Promise<void> {
-  const response = await fetch(`${getEnv('VITE_API_BASE_URL')}/api/scheduling/events/${id}/ics`, {
-    headers: { 'X-Tenant-Id': getTenantId(), Authorization: `Bearer ${getAccessToken() ?? ''}` },
-  })
+  const response = await authedFetch(`${getEnv('VITE_API_BASE_URL')}/api/scheduling/events/${id}/ics`)
   if (!response.ok) throw new ApiError(response.status, "Couldn't download the calendar file.")
 
   const url = URL.createObjectURL(await response.blob())

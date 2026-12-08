@@ -236,6 +236,62 @@ print(robots.rover.heading() > 85)
   }, 30_000)
 })
 
+describe('robots reached by another name', () => {
+  // The main robot starts at x -50 and the rover too; both print where they end up.
+  const run = async (body: string) =>
+    runPython(`${body}\nprint(round(robot.x()), round(robots.rover.x()))\n`, twoRobotScene())
+
+  it('waits for a robot passed to a function', async () => {
+    const { result, prints } = await run(`def go(r):
+    r.move(30)
+
+go(robot)
+go(robots.rover)`)
+    expect(result.outcome).toBe('completed')
+    expect(prints).toEqual(['-20 -20'])
+  }, 30_000)
+
+  it('waits inside functions that loop over robots, call each other or hold one in an object', async () => {
+    const { prints } = await run(`class Worker:
+    def __init__(self, body):
+        self.body = body
+
+    def work(self):
+        self.body.move(10)
+
+def step(r):
+    r.start.move(10)
+    r.wait_until_done()
+
+def outer(team):
+    for member in team:
+        step(member)
+
+outer([robot, robots.rover])
+Worker(robot).work()
+Worker(robots.rover).work()`)
+    expect(prints).toEqual(['-30 -30'])
+  }, 30_000)
+
+  it('waits for sensors read through a parameter', async () => {
+    const { prints } = await run(`def where(r):
+    position = r.x()
+    return position + 1
+
+print(where(robots.rover))`)
+    expect(prints[0]).toBe('-49.0')
+  }, 30_000)
+
+  it('leaves functions that are passed to built-ins alone', async () => {
+    const { result, prints } = await run(`def size(item):
+    return len(item)
+
+print(sorted(["ccc", "a", "bb"], key=size), list(map(size, ["ab"])))`)
+    expect(result.outcome).toBe('completed')
+    expect(prints[0]).toBe("['a', 'bb', 'ccc'] [2]")
+  }, 30_000)
+})
+
 describe('the pen in Python', () => {
   it('draws, and rejects unknown colours', async () => {
     const ok = await runPython('robot.pen_down()\nrobot.pen_color("blue")\nrobot.move(10)\nrobot.pen_up()\n')

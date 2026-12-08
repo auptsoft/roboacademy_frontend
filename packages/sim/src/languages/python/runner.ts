@@ -8,7 +8,8 @@
  * - every call becomes `await _sim_maybe(call)`, which awaits it only if it returned something
  *   awaitable, so robot calls and the learner's own functions wait, and everything else is
  *   untouched;
- * - the learner's functions that use the robot (directly, or through their other functions)
+ * - the learner's functions that use a robot (by name, by calling a method a robot has on any
+ *   object, such as a parameter, or through their other functions)
  *   become `async def` so those awaits are allowed inside them; every other function stays as it
  *   is, so it can still be passed to built-ins like `sorted(key=...)`;
  * - each statement is preceded by `_sim_line(n)`, for running-line highlighting and error locations;
@@ -66,7 +67,8 @@ def _root_name(node):
 
 def _robot_calls(node):
     # Names of the learner's functions called in this function, and whether it calls a robot:
-    # robot.move(), robot.start.move(), robots.rover.move(), wait_for_all().
+    # robot.move(), robot.start.move(), robots.rover.move(), wait_for_all(). A robot can also be
+    # held under any name (def go(r): r.move()), so a robot's method name on any object counts.
     names, robot = set(), False
     for child in ast.walk(node):
         if not isinstance(child, ast.Call):
@@ -79,6 +81,8 @@ def _robot_calls(node):
                 robot = True
             names.add(func.id)
         elif isinstance(func, ast.Attribute):
+            if func.attr in _ROBOT_METHODS:
+                robot = True
             names.add(func.attr)
     return names, robot
 
@@ -319,6 +323,9 @@ async def _wait_for_all():
 
 
 _ROBOTS = {"wheeled": _WheeledRobot, "arm": _ArmRobot}
+# Every command and sensor of every robot. All of them are coroutines.
+_ROBOT_METHODS = {name for robot_class in _ROBOTS.values() for name in dir(robot_class)
+                  if inspect.iscoroutinefunction(getattr(robot_class, name)) and not name.startswith("_")}
 
 
 def _print(*values, sep=" ", end="\n", **_):
