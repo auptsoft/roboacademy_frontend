@@ -6,6 +6,7 @@ import router from './router'
 import UnknownTenantHost from './components/UnknownTenantHost.vue'
 import { resolveTenantFromHost } from './lib/tenant-from-host'
 import { startOfflineSync } from './lib/offline-sync'
+import { startSessionKeepAlive } from './store/auth'
 
 initTheme('light')
 
@@ -22,6 +23,7 @@ async function bootstrap(): Promise<void> {
     .use(router)
     .mount('#app')
   startOfflineSync()
+  startSessionKeepAlive()
 }
 
 void bootstrap()

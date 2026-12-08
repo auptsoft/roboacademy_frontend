@@ -1,5 +1,5 @@
 
-import { isAuthenticated } from "@/store/auth"
+import { ensureAuthenticated } from "@/store/auth"
 import {createRouter, createWebHistory} from "vue-router"
 import { captureTenantFromQuery } from "@/lib/tenant-from-url"
 
@@ -214,10 +214,10 @@ router.beforeEach(async (to) => {
   if (to.query.t || to.query.tenantId) await captureTenantFromQuery(to.query)
 
   if (to.meta.public) return
-  if ((to.path !== '/auth' && to.path !== '/landing') && !isAuthenticated()) {
+  if ((to.path !== '/auth' && to.path !== '/landing') && !(await ensureAuthenticated(true))) {
     return '/auth'
   }
-  if (to.path === '/auth' && isAuthenticated()) {
+  if (to.path === '/auth' && (await ensureAuthenticated(false))) {
     return '/app'
   }
 })

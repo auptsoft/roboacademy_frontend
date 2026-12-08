@@ -1,5 +1,14 @@
-import { clearSession, getAccessToken, getStoredTenantId } from '@/api/session'
+import {
+  clearSession,
+  getAccessToken,
+  getExpiresAt,
+  getRefreshToken,
+  getStoredTenantId,
+  getStoredUser,
+  setSession,
+} from '@/api/session'
 import { getEnv } from '@/lib/runtime-env'
+import { requestReauth } from '@/store/reauth'
 
 const API_BASE_URL = getEnv('VITE_API_BASE_URL')
 const PLATFORM_TENANT_ID = getEnv('VITE_PLATFORM_TENANT_ID')
@@ -111,26 +120,111 @@ function handleUnauthorized(): void {
   window.location.href = '/auth'
 }
 
-async function apiFetchEnvelope<T>(path: string, init: RequestInit = {}): Promise<ApiEnvelope<T>> {
-  const headers = new Headers(init.headers)
-  if (!headers.has('X-Tenant-Id')) {
-    headers.set('X-Tenant-Id', getTenantId())
+// Renew the access token this long before it expires, so requests rarely meet a 401 at all.
+const REFRESH_LEEWAY_MS = 30_000
+
+let refreshing: Promise<boolean> | null = null
+
+async function requestRefresh(): Promise<boolean> {
+  const refreshToken = getRefreshToken()
+  if (!refreshToken) return false
+  try {
+    const tokens = await postToken(
+      new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken, client_id: 'roboacademy-spa' }),
+    )
+    setSession({
+      accessToken: tokens.access_token,
+      refreshToken: tokens.refresh_token || refreshToken,
+      expiresAt: Date.now() + tokens.expires_in * 1000,
+    })
+    return true
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 400 || error.status === 401)) {
+      // The refresh token was refused. Refresh tokens rotate, so another tab may have just spent
+      // it and stored its replacement; that session is as good as ours.
+      const current = getRefreshToken()
+      return current !== null && current !== refreshToken
+    }
+    // Offline or a server error says nothing about the session, so don't treat it as one.
+    throw error
   }
-  if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json')
+}
+
+/**
+ * Trades the refresh token for new tokens. One call at a time: concurrent callers share it, as a
+ * rotating refresh token can only be spent once. Resolves false when the refresh token is
+ * missing, expired or revoked (the password is needed); rejects on network and server errors.
+ */
+export function refreshSession(): Promise<boolean> {
+  refreshing ??= requestRefresh().finally(() => {
+    refreshing = null
+  })
+  return refreshing
+}
+
+/** The access token to send, renewed first if it's about to expire. */
+export async function freshAccessToken(): Promise<string | null> {
+  const expiresAt = getExpiresAt()
+  if (getRefreshToken() && expiresAt !== null && Date.now() > expiresAt - REFRESH_LEEWAY_MS) {
+    try {
+      await refreshSession()
+    } catch {
+      // Send what we have; if it's rejected the 401 path takes over.
+    }
   }
-  if (!headers.has('Authorization')) {
-    const token = getAccessToken()
+  return getAccessToken()
+}
+
+/**
+ * fetch with the tenant and bearer headers. A 401 renews the session and retries once; if the
+ * session can't be renewed, or the retry is rejected too, the user is asked for their password
+ * and the request is retried after that. Only if they decline are they signed out.
+ */
+export async function authedFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const hasOwnAuth = new Headers(init.headers).has('Authorization')
+
+  const send = async (): Promise<{ response: Response; token: string | null }> => {
+    const headers = new Headers(init.headers)
+    if (!headers.has('X-Tenant-Id')) {
+      headers.set('X-Tenant-Id', getTenantId())
+    }
+    if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json')
+    }
+    const token = hasOwnAuth ? null : await freshAccessToken()
     if (token) {
       headers.set('Authorization', `Bearer ${token}`)
     }
+    return { response: await fetch(url, { ...init, headers }), token }
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, { ...init, headers })
+  let { response, token } = await send()
+  if (response.status !== 401 || hasOwnAuth || !getStoredUser()) return response
+
+  // Signed out already, or signing in: nothing to recover.
+  if (window.location.pathname === '/auth') return response
+
+  // Another request may have renewed the session while this one was in flight.
+  // A refresh that fails for lack of a connection throws: that's not a reason to sign anyone out.
+  if (getAccessToken() !== token || (await refreshSession())) {
+    ;({ response, token } = await send())
+    if (response.status !== 401) return response
+  }
+
+  if (await requestReauth()) {
+    ;({ response } = await send())
+    if (response.status !== 401) return response
+  }
+
+  handleUnauthorized()
+  return response
+}
+
+async function apiFetchEnvelope<T>(path: string, init: RequestInit = {}): Promise<ApiEnvelope<T>> {
+  const response = await authedFetch(`${API_BASE_URL}${path}`, init)
   const envelope = await parseEnvelope(response)
 
   if (response.status === 401) {
-    handleUnauthorized()
     throw new ApiError(401, envelope?.message ?? 'Your session has expired.')
   }
 
@@ -156,16 +250,9 @@ async function apiFetchEnvelope<T>(path: string, init: RequestInit = {}): Promis
 }
 
 // For callers that read the response body themselves (e.g. the AI tutor's event stream): the
-// same base URL, tenant and auth headers apiFetch uses.
+// same base URL, tenant, auth headers and session renewal apiFetch gets, via authedFetch.
 export function apiUrl(path: string): string {
   return `${API_BASE_URL}${path}`
-}
-
-export function apiHeaders(): Headers {
-  const headers = new Headers({ 'X-Tenant-Id': getTenantId(), 'Content-Type': 'application/json' })
-  const token = getAccessToken()
-  if (token) headers.set('Authorization', `Bearer ${token}`)
-  return headers
 }
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
